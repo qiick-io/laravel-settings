@@ -34,6 +34,7 @@ final class CheckSettingsCommand extends Command
 
         try {
             $hasTable = Schema::hasTable(Setting::TABLE);
+            $hasAuthorColumn = $hasTable && Schema::hasColumn(Setting::TABLE, 'updated_by');
             $hasWriteLocks = $hasTable && Schema::hasTable(SettingsWriteLock::TABLE);
             $lockIds = $hasWriteLocks
                 ? Schema::getConnection()->table(SettingsWriteLock::TABLE)->useWritePdo()->orderBy('id')->pluck('id')->all()
@@ -46,6 +47,13 @@ final class CheckSettingsCommand extends Command
 
         if (! $hasTable) {
             $this->error('The settings table is missing.');
+
+            return self::FAILURE;
+        }
+
+        if (! $hasAuthorColumn) {
+            // A beta schema without the column fails every write and erasure.
+            $this->error('The settings table is missing the updated_by column. See UPGRADING.md.');
 
             return self::FAILURE;
         }

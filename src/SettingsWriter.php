@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Qiick\Settings;
 
 use BackedEnum;
-use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
@@ -19,7 +19,6 @@ use Qiick\Settings\Database\SettingsWriteLock;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
-use Qiick\Settings\Support\StorageIdentifier;
 use SensitiveParameter;
 
 /** @internal Validates and stores a batch with one new revision per changed group. */
@@ -32,6 +31,7 @@ final readonly class SettingsWriter
         private DefinitionRegistry $definitions,
         private SettingsGroupMemo $memo,
         private Dispatcher $events,
+        private SettingsActorResolver $actors,
     ) {}
 
     /** @param array<array-key, mixed> $values */
@@ -134,7 +134,7 @@ final readonly class SettingsWriter
         $scopeColumn = $this->config->scopeIdColumn();
         $legacyColumn = $this->config->legacyScopeIdColumn();
         $timestamp = Date::now('UTC')->toDateTimeString();
-        $actorId = $this->actorId();
+        $actorPublicId = $this->actorPublicId();
         $rows = [];
         $updatedColumns = ['value', 'encryption', 'revision', 'updated_by', 'updated_at'];
 
@@ -151,7 +151,7 @@ final readonly class SettingsWriter
                 'value' => $value['value'],
                 'encryption' => $value['encryption'],
                 'revision' => $revision,
-                'updated_by' => $actorId,
+                'updated_by' => $actorPublicId,
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ];
@@ -167,13 +167,22 @@ final readonly class SettingsWriter
     }
 
     /**
-     * The key of the user authenticated on the default guard, or null for console, queue and system writes.
-     * A key that does not fit the column is not recorded, as it could not be stored on every engine.
+     * Only a public UUID leaves the user table, so an internal key cannot become personal data here.
+     *
+     * @throws InvalidArgumentException when the bound resolver returns anything but a UUID or null
      */
-    private function actorId(): ?string
+    private function actorPublicId(): ?string
     {
-        $actorId = app()->bound(AuthFactory::class) ? (string) app(AuthFactory::class)->guard()->id() : '';
+        $publicId = $this->actors->actorPublicId();
 
-        return StorageIdentifier::isValid($actorId, 36) ? $actorId : null;
+        if ($publicId === null) {
+            return null;
+        }
+
+        if (! Str::isUuid($publicId)) {
+            throw new InvalidArgumentException('The settings actor resolver must return a UUID or null.');
+        }
+
+        return strtolower($publicId);
     }
 }

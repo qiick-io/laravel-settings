@@ -124,11 +124,13 @@ it('deletes exactly the person’s settings and memo in either full erasure mode
 it('nulls the person’s authorship of settings in other scopes and keeps the values', function (string $mode): void {
     $settings = app(Settings::class);
     $person = ScopeRef::of('user', '042');
-    $this->actingAs(new GenericUser(['id' => '042']));
+    $this->actingAs(new GenericUser(['id' => '042', 'public_id' => strtoupper(erasedSettingsUserPublicId())]));
     $settings->set(['name' => 'own value'], $person);
     $settings->set(['name' => 'instance value']);
     $settings->set(['name' => 'organisation value'], ScopeRef::organisation(erasedSettingsUserPublicId()));
-    $this->actingAs(new GenericUser(['id' => '42']));
+    $this->actingAs(new GenericUser(['id' => '42', 'public_id' => 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d']));
+    // A row authored under the person's internal key, as no writer stores it, is not the person's authorship.
+    DB::table('settings')->insert(['scope' => 'instance', 'group' => 'legacy', 'key' => 'name', 'updated_by' => '042']);
     $settings->set(['name' => 'other author'], ScopeRef::of('user', '42'));
     $authoredRows = fn () => DB::table('settings')->orderBy('id')->get(['scope', 'value', 'updated_by', 'revision', 'updated_at'])->all();
     $before = $authoredRows();
@@ -138,12 +140,13 @@ it('nulls the person’s authorship of settings in other scopes and keeps the va
     expect($preview->stores['settings'])->toBe(['deleted' => 1, 'anonymised' => 2, 'kept' => 0, 'reason' => null])
         ->and($authoredRows())->toEqual($before);
 
-    $report = $eraser->erase('042', erasedSettingsUserPublicId(), $mode);
+    $report = $eraser->erase('042', strtoupper(erasedSettingsUserPublicId()), $mode);
     expect($report->stores)->toBe($preview->stores)
         ->and($authoredRows())->toEqual([
             (object) [...(array) $before[1], 'updated_by' => null],
             (object) [...(array) $before[2], 'updated_by' => null],
             $before[3],
+            $before[4],
         ])
         ->and($settings->string('name'))->toBe('instance value')
         ->and($eraser->erase('042', erasedSettingsUserPublicId(), $mode)->changed())->toBe(0);

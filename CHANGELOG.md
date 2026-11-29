@@ -10,7 +10,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
-- `settings.updated_by` records the authenticated user of the last write, NULL for console and system writes; the eraser clears it for the erased user.
+- `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
+- `SettingsActorResolver` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
+- `settings:check` fails when the `settings` table lacks `updated_by`.
 
 ## [0.1.0-beta.2] - 2026-11-27
 

@@ -59,7 +59,8 @@ final readonly class SettingsEraser
             $rows = $connection->table(Setting::TABLE)->useWritePdo()
                 ->where('scope', 'user')->where($scopeColumn, $userId);
             // Rows the person last wrote in other scopes stay; only the reference to them goes.
-            $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', $userId)
+            // Authorship is stored by public UUID; the internal user key only identifies the person's own scope.
+            $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', strtolower($userPublicId))
                 ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $userId));
 
             return $connection->transaction(function () use ($connection, $rows, $authoredRows, $userId, $mode, $dryRun): ErasureReport {

@@ -8,7 +8,9 @@ Before the first stable release, schema changes can update a table's original cr
 
 The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database: before the stable release, recreate the database (`php artisan migrate:fresh`) or add the column and index with a product migration. Back up settings with `settings:export` first if they must survive; archives do not carry `updated_by`.
 
-Writes record the key of the user authenticated on the default guard; console, queue and system writes store NULL. The eraser clears the erased user's key from rows they last wrote in other scopes and counts them as `anonymised`. Products with their own erasure report checks should expect a non-zero `anonymised` count.
+Run `php artisan settings:check` after upgrading: it fails while the column is missing, because writes and erasure need it.
+
+Writes record the actor's public UUID, never the internal user key. By default that is the `public_id` of the user on the default guard; console, queue and system writes, and users without a UUID `public_id`, store NULL. A product with API-key, MCP or other non-guard writers binds its own `Qiick\Settings\SettingsActorResolver`. The eraser clears the erased user's public ID from rows they last wrote in other scopes and counts them as `anonymised`. Products with their own erasure report checks should expect a non-zero `anonymised` count.
 
 ## 0.1.0-beta.1 to 0.1.0-beta.2
 

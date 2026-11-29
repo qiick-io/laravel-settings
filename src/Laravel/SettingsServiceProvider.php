@@ -15,6 +15,8 @@ use Qiick\Settings\Console\SettingsVerifyCommand;
 use Qiick\Settings\DatabaseSettings;
 use Qiick\Settings\ScopeRegistry;
 use Qiick\Settings\Settings;
+use Qiick\Settings\SettingsActorResolver;
+use Qiick\Settings\Support\DefaultGuardActorResolver;
 use Qiick\Settings\Support\DefinitionRegistry;
 
 /** @internal Wires the package into the Laravel application. */
@@ -27,6 +29,8 @@ final class SettingsServiceProvider extends ServiceProvider
         $this->app->scoped(DefinitionRegistry::class);
         $this->app->scoped(Settings::class, DatabaseSettings::class);
         $this->app->scoped(SettingsGroupMemo::class);
+        // A product binds its own resolver to attribute API-key, MCP and other non-guard writes.
+        $this->app->bindIf(SettingsActorResolver::class, DefaultGuardActorResolver::class);
     }
 
     public function boot(SettingsConfig $config): void

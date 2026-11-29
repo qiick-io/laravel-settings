@@ -77,8 +77,8 @@ return new class implements ErasureFixture
 
         $settings = app(Settings::class);
         $scope = ScopeRef::of('user', $person->userId);
-        // The person writes their own settings, so updated_by holds their user key.
-        auth()->guard()->setUser(new GenericUser(['id' => $person->userId]));
+        // The person writes their own settings, so updated_by holds their public ID.
+        auth()->guard()->setUser(new GenericUser(['id' => $person->userId, 'public_id' => $person->userPublicId]));
         $settings->set([
             'profile' => ['person' => $person->searchableValues()],
             'token' => $person->userPublicId,
