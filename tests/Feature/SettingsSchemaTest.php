@@ -9,7 +9,7 @@ use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 it('collects definitions from every tagged schema in the application', function (): void {
-    $this->app->make(ScopeRegistry::class)->register('project', isInstanceLike: true);
+    $this->app->make(ScopeRegistry::class)->register('project', instanceLike: true);
     $enabled = Definition::bool('enabled');
     $modules = Definition::json('modules')->scopes('project');
     $this->app->instance('first-schema', new ArraySettingsSchema([$enabled]));

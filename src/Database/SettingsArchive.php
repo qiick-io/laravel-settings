@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Encryption\Encrypter;
 use InvalidArgumentException;
+use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Definition;
@@ -89,7 +90,12 @@ final readonly class SettingsArchive
             throw new InvalidArgumentException('The settings archive file is unreadable.');
         }
 
-        $document = json_decode($contents, flags: JSON_THROW_ON_ERROR);
+        try {
+            $document = json_decode($contents, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            // json_decode()'s own trace frame records the whole archive, secrets included, so its exception never leaves.
+            throw new InvalidArgumentException('The settings archive is not valid JSON.');
+        }
 
         // json_decode() returns objects only as stdClass, and a decoded array or scalar has no version, so the
         // version check rejects it either way: dropping the instanceof test changes nothing.
@@ -110,7 +116,7 @@ final readonly class SettingsArchive
      *     1: array<string, array{ScopeRef, string}>,
      * }
      */
-    private function validatedRows(array $inputs): array
+    private function validatedRows(#[SensitiveParameter] array $inputs): array
     {
         $rows = [];
         $keys = [];
@@ -153,7 +159,7 @@ final readonly class SettingsArchive
      * @param  list<array<string, int|string|null>>  $rows
      * @param  array<string, array{ScopeRef, string}>  $groups
      */
-    private function writeRows(array $rows, array $groups): ?int
+    private function writeRows(#[SensitiveParameter] array $rows, array $groups): ?int
     {
         $connection = $this->table->connection();
 
