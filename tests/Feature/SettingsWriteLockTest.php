@@ -46,7 +46,7 @@ it('locks every bucket including bucket zero when acquiring all locks', function
     $connection->shouldReceive('raw')->with('id')->once()->andReturn($rawIdentifier);
     $query = Mockery::mock(Builder::class);
     $connection->shouldReceive('table')->with(SettingsWriteLock::TABLE)->once()->andReturn($query);
-    $query->shouldReceive('whereIn')->with('id', range(0, SettingsWriteLock::MAX_BUCKET_ID))->once()->andReturnSelf();
+    $query->shouldReceive('whereIn')->with('id', range(0, 63))->once()->andReturnSelf();
     $query->shouldReceive('update')->with(['id' => $rawIdentifier])->once()->andReturn(64);
 
     (new SettingsWriteLock)->acquireAll($connection);
