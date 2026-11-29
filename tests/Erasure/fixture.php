@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Qiick\Settings\Definition;
@@ -37,7 +38,7 @@ return new class implements ErasureFixture
             'settings' => [
                 'id' => 'other', 'scope' => 'other', 'scope_id' => 'personal', 'group' => 'other', 'key' => 'other',
                 'value' => 'personal', 'encryption' => 'other', 'revision' => 'other', 'metadata' => 'personal',
-                'created_at' => 'other', 'updated_at' => 'other',
+                'updated_by' => 'personal', 'created_at' => 'other', 'updated_at' => 'other',
             ],
             'settings_write_locks' => ['id' => 'other'],
         ];
@@ -76,10 +77,13 @@ return new class implements ErasureFixture
 
         $settings = app(Settings::class);
         $scope = ScopeRef::of('user', $person->userId);
+        // The person writes their own settings, so updated_by holds their public ID.
+        auth()->guard()->setUser(new GenericUser(['id' => $person->userId, 'public_id' => $person->userPublicId]));
         $settings->set([
             'profile' => ['person' => $person->searchableValues()],
             'token' => $person->userPublicId,
         ], $scope);
+        auth()->forgetGuards();
         DB::table('settings')->where('scope', 'user')->where('scope_id', $person->userId)->update([
             'metadata' => json_encode(['person' => $person->userPublicId], JSON_THROW_ON_ERROR),
         ]);

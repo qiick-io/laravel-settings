@@ -9,6 +9,7 @@ use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
@@ -30,6 +31,7 @@ final readonly class SettingsWriter
         private DefinitionRegistry $definitions,
         private SettingsGroupMemo $memo,
         private Dispatcher $events,
+        private SettingsActorResolver $actors,
     ) {}
 
     /** @param array<array-key, mixed> $values */
@@ -132,8 +134,9 @@ final readonly class SettingsWriter
         $scopeColumn = $this->config->scopeIdColumn();
         $legacyColumn = $this->config->legacyScopeIdColumn();
         $timestamp = Date::now('UTC')->toDateTimeString();
+        $actorPublicId = $this->actorPublicId();
         $rows = [];
-        $updatedColumns = ['value', 'encryption', 'revision', 'updated_at'];
+        $updatedColumns = ['value', 'encryption', 'revision', 'updated_by', 'updated_at'];
 
         if ($legacyColumn !== null) {
             $updatedColumns[] = $legacyColumn;
@@ -148,6 +151,7 @@ final readonly class SettingsWriter
                 'value' => $value['value'],
                 'encryption' => $value['encryption'],
                 'revision' => $revision,
+                'updated_by' => $actorPublicId,
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ];
@@ -160,5 +164,25 @@ final readonly class SettingsWriter
         }
 
         $connection->table(Setting::TABLE)->upsert($rows, ['scope', $scopeColumn, 'group', 'key'], $updatedColumns);
+    }
+
+    /**
+     * Only a public UUID leaves the user table, so an internal key cannot become personal data here.
+     *
+     * @throws InvalidArgumentException when the bound resolver returns anything but a UUID or null
+     */
+    private function actorPublicId(): ?string
+    {
+        $publicId = $this->actors->actorPublicId();
+
+        if ($publicId === null) {
+            return null;
+        }
+
+        if (! Str::isUuid($publicId)) {
+            throw new InvalidArgumentException('The settings actor resolver must return a UUID or null.');
+        }
+
+        return strtolower($publicId);
     }
 }

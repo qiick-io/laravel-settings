@@ -15,9 +15,12 @@ The package identifies a setting by `(scope, scope_id, group, key)`. The bigint 
 | `encryption` | string(16) | Nullable. `laravel-v1` identifies Laravel-encrypted values |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
+| `updated_by` | string(36) | Nullable. Lowercase public UUID of the actor of the last write (from `SettingsActorResolver`); NULL for console, queue and system writes. Never an internal user key |
 | `created_at`, `updated_at` | timestamps | Nullable, UTC |
 
-`settings_scope_unique` covers the natural key and its `(scope, scope_id, group)` prefix supports group lookups. MySQL and MariaDB use binary collation for the natural key. Scope IDs identify different owner types and have no foreign key.
+`settings_scope_unique` covers the natural key and its `(scope, scope_id, group)` prefix supports group lookups. MySQL and MariaDB use binary collation for the natural key. Scope IDs identify different owner types and have no foreign key. `settings_updated_by_index` serves `updated_by`, which has no foreign key either: the package does not own the users table.
+
+`Settings::set()` and `forget()` record `updated_by`; key rotation and erasure do not, because they change no value. Archives do not carry it, so a restored row starts with NULL. The eraser matches the person's public ID and sets it to NULL on every row they last wrote outside their own user scope. `settings:check` fails when the column is missing.
 
 Every write assigns the next group revision to each changed key. Clearing a setting stores SQL NULL and retains its row and revision. Reads then use the declared default. The group's maximum revision advances monotonically across ordinary writes and clears.
 

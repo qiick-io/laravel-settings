@@ -4,6 +4,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- `create_settings_table` gains a nullable `updated_by` column: recreate the database or add it with a product migration; see [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release).
+
+### Added
+
+- `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
+- `SettingsActorResolver` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
+- `settings:check` fails when the `settings` table lacks `updated_by`.
+
 ## [0.1.0-beta.2] - 2026-11-27
 
 Release candidate contract for 1.0. No public API, configuration or schema change since `0.1.0-beta.1`.

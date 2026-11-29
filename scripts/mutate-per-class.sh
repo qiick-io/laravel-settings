@@ -33,6 +33,7 @@ no_mutant_files=(
   src/Events/SettingsUpdatedEvent.php # readonly event payload
   src/Events/SubjectErasedEvent.php # readonly event payload
   src/Settings.php # interface
+  src/SettingsActorResolver.php # interface
   src/SettingsSchema.php # interface
   src/SettingTypeMismatch.php # exception with a fixed message
   src/StaleSetting.php # exception with a fixed message

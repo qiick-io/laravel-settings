@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Database\Schema\Blueprint;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Schema;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Settings;
+use Qiick\Settings\SettingsActorResolver;
 use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\SettingTypeMismatch;
 use Qiick\Settings\StaleSetting;
@@ -324,4 +326,61 @@ it('preserves the creation time and records the last write in UTC', function ():
     } finally {
         Date::setTestNow();
     }
+});
+
+it('records the public ID of the user on the default guard, never the internal key', function (): void {
+    $settings = app(Settings::class);
+    $updatedBy = fn (): ?string => DB::table('settings')->where('key', 'name')->value('updated_by');
+
+    $this->actingAs(new GenericUser(['id' => 42, 'public_id' => 'B8D0A6C8-3F2E-4F0A-9D7E-1C5B2A3E4F60']));
+    $settings->set(['name' => 'by a person']);
+    expect($updatedBy())->toBe('b8d0a6c8-3f2e-4f0a-9d7e-1c5b2a3e4f60');
+
+    $this->actingAs(new GenericUser(['id' => 43, 'public_id' => '6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5']));
+    $settings->forget('name');
+    expect($updatedBy())->toBe('6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5');
+
+    $this->actingAs(new GenericUser(['id' => 44]));
+    $settings->set(['name' => 'by a user without a public ID']);
+    expect($updatedBy())->toBeNull();
+
+    $this->actingAs(new GenericUser(['id' => 45, 'public_id' => 'not-a-uuid']));
+    $settings->set(['name' => 'by a user with an invalid public ID']);
+    expect($updatedBy())->toBeNull();
+
+    $this->actingAs(new GenericUser(['id' => 46, 'public_id' => '6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5']));
+    $settings->set(['name' => 'again by a person']);
+    auth()->forgetGuards();
+    $settings->set(['name' => 'by the system']);
+    expect($updatedBy())->toBeNull();
+});
+
+it('records the actor of a product-bound resolver, such as an API key owner', function (): void {
+    app()->instance(SettingsActorResolver::class, new class implements SettingsActorResolver
+    {
+        public function actorPublicId(): ?string
+        {
+            return '0E9D8C7B-6A5F-4E3D-9C2B-1A0F9E8D7C6B';
+        }
+    });
+    app()->forgetScopedInstances();
+
+    app(Settings::class)->set(['name' => 'through the API']);
+
+    expect(DB::table('settings')->where('key', 'name')->value('updated_by'))->toBe('0e9d8c7b-6a5f-4e3d-9c2b-1a0f9e8d7c6b');
+});
+
+it('rejects a resolver that returns an internal key instead of a public UUID', function (): void {
+    app()->instance(SettingsActorResolver::class, new class implements SettingsActorResolver
+    {
+        public function actorPublicId(): ?string
+        {
+            return '42';
+        }
+    });
+    app()->forgetScopedInstances();
+
+    expect(fn () => app(Settings::class)->set(['name' => 'rejected']))
+        ->toThrow(InvalidArgumentException::class, 'The settings actor resolver must return a UUID or null.')
+        ->and(DB::table('settings')->count())->toBe(0);
 });

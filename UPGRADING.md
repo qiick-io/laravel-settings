@@ -4,6 +4,14 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first stable release, schema changes can update a table's original create migration. Read the upgrade notes for each pre-release to see whether it requires recreating the database. After 1.0.0, released migrations are immutable.
 
+## 0.1.0-beta.2 to the next release
+
+The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database: before the stable release, recreate the database (`php artisan migrate:fresh`) or add the column and index with a product migration. Back up settings with `settings:export` first if they must survive; archives do not carry `updated_by`.
+
+Run `php artisan settings:check` after upgrading: it fails while the column is missing, because writes and erasure need it.
+
+Writes record the actor's public UUID, never the internal user key. By default that is the `public_id` of the user on the default guard; console, queue and system writes, and users without a UUID `public_id`, store NULL. A product with API-key, MCP or other non-guard writers binds its own `Qiick\Settings\SettingsActorResolver`. The eraser clears the erased user's public ID from rows they last wrote in other scopes and counts them as `anonymised`. Products with their own erasure report checks should expect a non-zero `anonymised` count.
+
 ## 0.1.0-beta.1 to 0.1.0-beta.2
 
 No public API, configuration or schema change since `0.1.0-beta.1`: an application on the beta needs no database refresh. Install from Packagist (`composer require qiick/laravel-settings:^0.1@beta`, which resolves `0.1.0-beta.2`) and remove the `repositories.qiick-settings` VCS entry the first beta needed.
@@ -24,4 +32,4 @@ Adopt the package after its first stable release.
 
 Keep the existing `settings` table and set `settings.migrations.load` to `false`. Use `scope_ref` as `settings.columns.scope_id` and `scope_id` as `settings.columns.legacy_scope_id`. Register `project` as an instance-like scope. The package writes the canonical string reference and keeps numeric legacy IDs in sync.
 
-Use an additive product migration for the new settings columns and the internal `settings_write_locks` table. Seed that table with IDs 0 through 63 before enabling settings writes. Preserve the existing scope reference uniqueness and follow the product's encrypted-value backfill and verification plan. See the [reference schema](docs/reference-schema.md).
+Use an additive product migration for the new settings columns (including the nullable `updated_by` string(36) and its index) and the internal `settings_write_locks` table. Seed that table with IDs 0 through 63 before enabling settings writes. Preserve the existing scope reference uniqueness and follow the product's encrypted-value backfill and verification plan. See the [reference schema](docs/reference-schema.md).
