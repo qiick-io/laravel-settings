@@ -13,7 +13,9 @@ final class SettingsWriteLock
 {
     public const string TABLE = 'settings_write_locks';
 
-    // PEST cannot cover constant declarations; bucket coverage is proved by the lock tests.
+    // Must stay a power of two: a bucket is the group hash masked with MAX_BUCKET_ID, and the migration seeds
+    // one lock row per bucket. Line coverage never records a constant declaration, so Pest reports these
+    // mutants as uncovered.
     public const int BUCKET_COUNT = 64; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public const int MAX_BUCKET_ID = self::BUCKET_COUNT - 1; // @pest-mutate-ignore: MinusToPlus,IncrementInteger,DecrementInteger

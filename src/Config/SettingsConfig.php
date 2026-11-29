@@ -10,13 +10,15 @@ use InvalidArgumentException;
 /** @internal Reads and validates package options from Laravel configuration. */
 final readonly class SettingsConfig
 {
-    // PEST cannot cover constant declarations, so their values are proved through config behaviour.
+    // Line coverage never records a constant declaration, so Pest reports mutants of these values as
+    // uncovered; the config tests pin each default by reading a published config that lacks the key.
     public const string DEFAULT_SCOPE_ID_COLUMN = 'scope_id';
 
     public const bool DEFAULT_MIGRATION_LOADING = true; // @pest-mutate-ignore: TrueToFalse
 
     public const bool DEFAULT_STRICT_ENCRYPTION = true; // @pest-mutate-ignore: TrueToFalse
 
+    // PostgreSQL truncates identifiers longer than 63 bytes, the shortest limit of the supported engines.
     private const int MAX_COLUMN_NAME_LENGTH = 63; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(private Repository $config) {}

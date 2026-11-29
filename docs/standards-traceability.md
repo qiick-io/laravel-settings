@@ -28,9 +28,9 @@ The security properties S1–S10 are in [security-checklist.md](security-checkli
 | Item | Status |
 | --- | --- |
 | `public_id` on every row | not added: the natural key (scope, scope_id, group, key) is the public identity and the bigint never leaves the database; a nullable `public_id` can be added later as an additive change |
-| Organisation-scoped settings | supported by `ScopeRef::organisation()` and tested; no package-owned key needs an organisation before 1.0, so none is shipped by default |
+| Organisation-scoped settings | supported by the schema and `ScopeRef::organisation()`, and tested; no product needs an organisation-scoped key before 1.0, and the first one needs no schema change |
 | Erasure of organisation-scoped rows | not part of user erasure: `SettingsEraser` refuses an organisation ID (`OrganisationScopeUnsupportedException`); organisation removal is the product's |
-| Externa `scope_ref`, dedupe archive and additive lock-table release | product work: the package stores settings, not product-specific references or deduplication policies; `settings.columns` covers only the column names |
+| Externa `scope_ref`, dedupe archive and additive lock-table release | product work: externa keeps its released table and migrates it additively in its own release, and the dedupe archive is externa's migration artefact (the only copy of its deduplicated rows); the package only maps the column names through `settings.columns` |
 | `metadata` json, `encryption` and `revision` version columns | implemented in the schema |
 
 ## LATER: additive after 1.0.0

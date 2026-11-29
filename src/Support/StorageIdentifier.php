@@ -7,7 +7,8 @@ namespace Qiick\Settings\Support;
 /** @internal Validates identifiers that must have the same identity on every database engine. */
 final class StorageIdentifier
 {
-    // PEST cannot cover constant declarations, so their limits are proved through validation boundaries.
+    // Column widths of the settings table. Line coverage never records a constant declaration, so Pest
+    // reports mutants of these values as uncovered; the scope, group and key limits are pinned by boundary tests.
     public const int MAX_SCOPE_NAME_LENGTH = 32; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public const int MAX_SCOPE_ID_LENGTH = 36; // @pest-mutate-ignore: IncrementInteger,DecrementInteger

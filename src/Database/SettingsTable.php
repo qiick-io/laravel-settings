@@ -15,7 +15,9 @@ use RuntimeException;
 /** @internal Uses the same primary connection and canonical scope column for every lookup. */
 final readonly class SettingsTable
 {
-    // PEST cannot cover a constant declaration; the boundary is proved by archive validation.
+    // The largest revision PostgreSQL's signed integer column can store, so every engine shares one limit.
+    // Line coverage never records a constant declaration, so Pest reports its mutants as uncovered; the
+    // archive and runtime tests pin the boundary.
     public const int MAX_REVISION = 2147483647; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(private SettingsConfig $config) {}

@@ -21,7 +21,8 @@ use ValueError;
 /** @internal Transfers settings through validated, versioned JSON documents. */
 final readonly class SettingsArchive
 {
-    // PEST cannot cover constant declarations, so the version and chunk size are proved by round trips.
+    // Line coverage never records a constant declaration, so Pest reports mutants of these values as uncovered;
+    // the archive tests pin the version and a 51-row import that spans two chunks.
     private const int ARCHIVE_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     private const int INSERT_CHUNK_SIZE = 50; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
@@ -90,7 +91,8 @@ final readonly class SettingsArchive
 
         $document = json_decode($contents, flags: JSON_THROW_ON_ERROR);
 
-        // No class other than stdClass can come from this decode; the envelope checks reject every other shape.
+        // json_decode() returns objects only as stdClass, and a decoded array or scalar has no version, so the
+        // version check rejects it either way: dropping the instanceof test changes nothing.
         if (! $document instanceof stdClass || ($document->version ?? null) !== self::ARCHIVE_VERSION // @pest-mutate-ignore: InstanceOfToTrue
             || ! is_array($document->settings ?? null)) {
             throw new InvalidArgumentException('The settings archive version or structure is invalid.');
@@ -131,7 +133,7 @@ final readonly class SettingsArchive
                 throw new InvalidArgumentException('The settings archive contains a duplicate setting.');
             }
 
-            // isset() only tests key presence, so the stored flag value is intentionally irrelevant.
+            // The duplicate check uses isset(), which only sees the key, so any stored value would do.
             $keys[$groupIdentity][$key] = true; // @pest-mutate-ignore: TrueToFalse
             $groups[$groupIdentity] = [$scope, $group];
 
