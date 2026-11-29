@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\Settings\Erasure;
 
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -54,21 +55,27 @@ final readonly class SettingsEraser
 
         try {
             $connection = $this->table->connection();
+            $scopeColumn = $this->config->scopeIdColumn();
             $rows = $connection->table(Setting::TABLE)->useWritePdo()
-                ->where('scope', 'user')->where($this->config->scopeIdColumn(), $userId);
+                ->where('scope', 'user')->where($scopeColumn, $userId);
+            // Rows the person last wrote in other scopes stay; only the reference to them goes.
+            $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', $userId)
+                ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $userId));
 
-            return $connection->transaction(function () use ($connection, $rows, $userId, $mode, $dryRun): ErasureReport {
+            return $connection->transaction(function () use ($connection, $rows, $authoredRows, $userId, $mode, $dryRun): ErasureReport {
                 if ($dryRun) {
                     $rowCount = $rows->count();
+                    $authoredCount = $authoredRows->count();
                 } else {
                     // A new group may be created after any enumeration of this user's groups.
                     $this->locks->acquireAll($connection);
                     $rowCount = $rows->delete();
+                    $authoredCount = $authoredRows->update(['updated_by' => null]);
                 }
 
                 $memoCount = $this->memo->countScope('user', $userId);
                 $report = new ErasureReport('qiick/laravel-settings', $mode, $dryRun, [
-                    'settings' => $this->counts($rowCount),
+                    'settings' => $this->counts($rowCount, $authoredCount),
                     'cache:settings' => $this->counts($memoCount),
                 ]);
 
@@ -114,12 +121,12 @@ final readonly class SettingsEraser
         }
     }
 
-    /** @return array{deleted: int, anonymised: 0, kept: 0, reason: null} */
-    private function counts(int $count): array
+    /** @return array{deleted: int, anonymised: int, kept: 0, reason: null} */
+    private function counts(int $deletedCount, int $anonymisedCount = 0): array
     {
         return [
-            'deleted' => $count,
-            'anonymised' => 0,
+            'deleted' => $deletedCount,
+            'anonymised' => $anonymisedCount,
             'kept' => 0,
             'reason' => null,
         ];

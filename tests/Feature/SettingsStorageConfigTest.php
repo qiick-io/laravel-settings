@@ -55,7 +55,7 @@ it('keeps scope column aliases separate from the other settings columns', functi
 
     expect(fn () => $this->app->make(SettingsConfig::class)->validateStorageOptions())
         ->toThrow(InvalidArgumentException::class, 'settings.columns.scope_id');
-})->with(['id', 'scope', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'created_at', 'updated_at']);
+})->with(['id', 'scope', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at']);
 
 it('reports the configured key if storage validation fails during the deploy check', function (): void {
     config(['settings.encryption.strict' => 'synthetic-invalid-option']);

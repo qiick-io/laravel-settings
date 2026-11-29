@@ -20,7 +20,7 @@ The security properties S1–S10 are in [security-checklist.md](security-checkli
 | Lost-update safety under real concurrency | writers serialise on 64 lock buckets (`crc32(scope, id, group) & 63`), taken in ascending order, so a group is locked even before its first row; a missing bucket fails closed | `SettingsWriteLock` | `SettingsWriteRaceTest` (two connections), `SettingsWriteLockTest`, `settings:check` (`SettingsCheckTest`) |
 | Failure atomicity | multi-group `set()`, archive import and erasure commit or roll back as one transaction; import validates the whole file before writing; memo and events follow the outer commit | `DatabaseSettings`, `SettingsArchive`, `SettingsEraser` | S7: `SettingsRequestMemoTest`; `SettingsRuntimeTest` (`rolls back values and revisions with an enclosing transaction`), `SettingsArchiveTest` (`rolls back all inserted rows if a later chunk fails`) |
 | Cross-process freshness | a new request or job sees committed changes | request / job memo | S6: `SettingsMemoProcessTest` (separate processes) |
-| GDPR Art. 17 | the fleet eraser deletes a user's settings and memo after commit | `SettingsEraser` | `SettingsEraserTest`, `tests/Erasure` (E1–E14) |
+| GDPR Art. 17 | the fleet eraser deletes a user's settings and memo after commit and clears their `updated_by` on other rows | `SettingsEraser` | `SettingsEraserTest`, `tests/Erasure` (E1–E14) |
 | Fleet conventions F1, F2, F5, F12 | nested config defaults, deploy check, `*Event` names, the standard package files | `SettingsConfig`, `settings:check`, `Events\*Event`, `docs/` | `SettingsCheckTest`, `SettingsStorageConfigTest`, architecture tests |
 
 ## SHOULD: implemented or decided

@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- `create_settings_table` gains a nullable `updated_by` column: recreate the database or add it with a product migration; see [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release).
+
+### Added
+
+- `settings.updated_by` records the authenticated user of the last write, NULL for console and system writes; the eraser clears it for the erased user.
+
 ## [0.1.0-beta.2] - 2026-11-27
 
 Release candidate contract for 1.0. No public API, configuration or schema change since `0.1.0-beta.1`.

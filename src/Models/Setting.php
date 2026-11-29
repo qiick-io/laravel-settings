@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Date;
  * @property mixed $value
  * @property string|null $encryption
  * @property int $revision
+ * @property string|null $updated_by
  *
  * @internal
  */
@@ -32,7 +33,7 @@ final class Setting extends Model
     /** @return non-empty-array<array-key, string> */
     public function getHidden(): array
     {
-        return [...parent::getHidden(), 'id', 'value', 'metadata'];
+        return [...parent::getHidden(), 'id', 'value', 'metadata', 'updated_by'];
     }
 
     /** Database timestamps are stored without a timezone and always represent UTC. */

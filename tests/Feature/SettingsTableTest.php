@@ -15,17 +15,18 @@ it('creates the settings columns and named natural-key indexes', function (): vo
     $indexes = array_column(Schema::getIndexes('settings'), null, 'name');
 
     expect(array_keys($columns))->toBe([
-        'id', 'scope', 'scope_id', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'created_at', 'updated_at',
+        'id', 'scope', 'scope_id', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at',
     ])
         ->and($indexes['settings_scope_unique']['unique'])->toBeTrue()
         ->and($indexes['settings_scope_unique']['columns'])->toBe(['scope', 'scope_id', 'group', 'key'])
+        ->and($indexes['settings_updated_by_index']['columns'])->toBe(['updated_by'])
         ->and($indexes)->not->toHaveKey('settings_scope_group_index');
 
     foreach (['id', 'scope', 'scope_id', 'group', 'key', 'revision'] as $column) {
         expect($columns[$column]['nullable'])->toBeFalse();
     }
 
-    foreach (['value', 'encryption', 'metadata', 'created_at', 'updated_at'] as $column) {
+    foreach (['value', 'encryption', 'metadata', 'updated_by', 'created_at', 'updated_at'] as $column) {
         expect($columns[$column]['nullable'])->toBeTrue();
     }
 });

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Database\Schema\Blueprint;
@@ -324,4 +325,27 @@ it('preserves the creation time and records the last write in UTC', function ():
     } finally {
         Date::setTestNow();
     }
+});
+
+it('records the authenticated writer and clears the author on a system write', function (): void {
+    $settings = app(Settings::class);
+    $updatedBy = fn (): ?string => DB::table('settings')->where('key', 'name')->value('updated_by');
+
+    $this->actingAs(new GenericUser(['id' => 42]));
+    $settings->set(['name' => 'by a person']);
+    expect($updatedBy())->toBe('42');
+
+    $this->actingAs(new GenericUser(['id' => 'b8d0a6c8-3f2e-4f0a-9d7e-1c5b2a3e4f60']));
+    $settings->forget('name');
+    expect($updatedBy())->toBe('b8d0a6c8-3f2e-4f0a-9d7e-1c5b2a3e4f60');
+
+    $this->actingAs(new GenericUser(['id' => str_repeat('k', 37)]));
+    $settings->set(['name' => 'by an oversized key']);
+    expect($updatedBy())->toBeNull();
+
+    $this->actingAs(new GenericUser(['id' => 7]));
+    $settings->set(['name' => 'again by a person']);
+    auth()->forgetGuards();
+    $settings->set(['name' => 'by the system']);
+    expect($updatedBy())->toBeNull();
 });

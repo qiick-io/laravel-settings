@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -65,7 +66,7 @@ it('classifies all package columns for fleet erasure', function (): void {
         'settings' => [
             'id' => 'other', 'scope' => 'other', 'scope_id' => 'personal', 'group' => 'other', 'key' => 'other',
             'value' => 'personal', 'encryption' => 'other', 'revision' => 'other', 'metadata' => 'personal',
-            'created_at' => 'other', 'updated_at' => 'other',
+            'updated_by' => 'personal', 'created_at' => 'other', 'updated_at' => 'other',
         ],
         'settings_write_locks' => ['id' => 'other'],
     ];
@@ -118,6 +119,34 @@ it('deletes exactly the person’s settings and memo in either full erasure mode
         ->and($settings->string('name', $person))->toBeNull()
         ->and($settings->secret('token', $person))->toBeNull();
     Event::assertDispatchedTimes(SubjectErasedEvent::class, 2);
+})->with(['delete', 'anonymise']);
+
+it('nulls the person’s authorship of settings in other scopes and keeps the values', function (string $mode): void {
+    $settings = app(Settings::class);
+    $person = ScopeRef::of('user', '042');
+    $this->actingAs(new GenericUser(['id' => '042']));
+    $settings->set(['name' => 'own value'], $person);
+    $settings->set(['name' => 'instance value']);
+    $settings->set(['name' => 'organisation value'], ScopeRef::organisation(erasedSettingsUserPublicId()));
+    $this->actingAs(new GenericUser(['id' => '42']));
+    $settings->set(['name' => 'other author'], ScopeRef::of('user', '42'));
+    $authoredRows = fn () => DB::table('settings')->orderBy('id')->get(['scope', 'value', 'updated_by', 'revision', 'updated_at'])->all();
+    $before = $authoredRows();
+    $eraser = app(SettingsEraser::class);
+
+    $preview = $eraser->erase('042', erasedSettingsUserPublicId(), $mode, dryRun: true);
+    expect($preview->stores['settings'])->toBe(['deleted' => 1, 'anonymised' => 2, 'kept' => 0, 'reason' => null])
+        ->and($authoredRows())->toEqual($before);
+
+    $report = $eraser->erase('042', erasedSettingsUserPublicId(), $mode);
+    expect($report->stores)->toBe($preview->stores)
+        ->and($authoredRows())->toEqual([
+            (object) [...(array) $before[1], 'updated_by' => null],
+            (object) [...(array) $before[2], 'updated_by' => null],
+            $before[3],
+        ])
+        ->and($settings->string('name'))->toBe('instance value')
+        ->and($eraser->erase('042', erasedSettingsUserPublicId(), $mode)->changed())->toBe(0);
 })->with(['delete', 'anonymise']);
 
 it('rejects organisation-only erasure before touching global user settings or memo', function (bool $isDryRun): void {
