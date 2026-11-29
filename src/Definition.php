@@ -17,7 +17,7 @@ use TypeError;
  *
  * JSON definitions accept lists and associative arrays. Enum definitions
  * accept instances of their declared backed enum. Persistence uses the
- * backing value. Invalid stored values use the default and report SettingTypeMismatch.
+ * backing value. Invalid stored values use the default and report SettingTypeMismatchException.
  * Secret definitions are strings with a null default and no config fallback.
  *
  * @api
@@ -44,7 +44,7 @@ final class Definition
         public readonly string $type,
         public readonly ?string $enumClass = null,
     ) {
-        if (! StorageIdentifier::isValid($this->key, 191)) {
+        if (! StorageIdentifier::isValid($this->key, StorageIdentifier::MAX_KEY_LENGTH)) {
             throw new InvalidArgumentException('A settings key must fit in the key column.');
         }
 
@@ -94,7 +94,7 @@ final class Definition
 
     public function in(string $group): self
     {
-        if (! StorageIdentifier::isValid($group, 64)) {
+        if (! StorageIdentifier::isValid($group, StorageIdentifier::MAX_GROUP_LENGTH)) {
             throw new InvalidArgumentException('A settings group must fit in the group column.');
         }
 
@@ -111,7 +111,7 @@ final class Definition
         }
 
         foreach ($scopes as $scope) {
-            if (! StorageIdentifier::isValid($scope, 32)) {
+            if (! StorageIdentifier::isValid($scope, StorageIdentifier::MAX_SCOPE_NAME_LENGTH)) {
                 throw new InvalidArgumentException('A settings scope name must fit in the scope column.');
             }
         }

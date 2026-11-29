@@ -5,12 +5,12 @@ declare(strict_types=1);
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
-use Qiick\Settings\StaleSetting;
+use Qiick\Settings\StaleSettingException;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -22,13 +22,13 @@ beforeEach(function (): void {
         Definition::string('token')->scopes('organisation')->secret(),
         Definition::string('42')->scopes('organisation')->in('display'),
     ]));
-    app()->tag('event-settings-schema', SettingsSchema::class);
+    app()->tag('event-settings-schema', SettingsSchemaContract::class);
 });
 
 it('dispatches one event per group containing only scope, group and key names', function (): void {
     Event::fake([SettingsUpdatedEvent::class]);
     $scope = ScopeRef::organisation('ad823eed-0a8e-41e5-8567-e14e67d81cab');
-    app(Settings::class)->set(['name' => 'synthetic public value', 'token' => 'synthetic secret', '42' => 'display value'], $scope);
+    app(SettingsContract::class)->set(['name' => 'synthetic public value', 'token' => 'synthetic secret', '42' => 'display value'], $scope);
 
     Event::assertDispatchedTimes(SettingsUpdatedEvent::class, 2);
     Event::assertDispatched(SettingsUpdatedEvent::class, fn (SettingsUpdatedEvent $event): bool => get_object_vars($event) === [
@@ -40,7 +40,7 @@ it('dispatches one event per group containing only scope, group and key names', 
 });
 
 it('dispatches after the outer commit with the affected memo cleared', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $scope = ScopeRef::organisation('ad823eed-0a8e-41e5-8567-e14e67d81cab');
     $settings->set(['name' => 'before'], $scope);
     expect($settings->string('name', $scope))->toBe('before');
@@ -65,7 +65,7 @@ it('dispatches after the outer commit with the affected memo cleared', function 
 
 it('emits no update event for rollback, stale revisions, or an empty write', function (): void {
     Event::fake([SettingsUpdatedEvent::class]);
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $scope = ScopeRef::organisation('ad823eed-0a8e-41e5-8567-e14e67d81cab');
     DB::beginTransaction();
 
@@ -75,7 +75,7 @@ it('emits no update event for rollback, stale revisions, or an empty write', fun
         DB::rollBack();
     }
 
-    expect(fn () => $settings->set(['name' => 'stale'], $scope, expectedRevision: 1))->toThrow(StaleSetting::class);
+    expect(fn () => $settings->set(['name' => 'stale'], $scope, expectedRevision: 1))->toThrow(StaleSettingException::class);
     $settings->set([], $scope);
     Event::assertNotDispatched(SettingsUpdatedEvent::class);
 });

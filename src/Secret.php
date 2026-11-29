@@ -29,7 +29,7 @@ final readonly class Secret implements JsonSerializable, Stringable
         try {
             return app(StringEncrypter::class)->decryptString($this->ciphertext);
         } catch (DecryptException) {
-            throw new UndecryptableSetting('The settings secret could not be decrypted.');
+            throw new UndecryptableSettingException('The settings secret could not be decrypted.');
         }
     }
 

@@ -35,7 +35,7 @@ function runMutationGate(string $file, string $pestOutput): Process
 }
 
 it('passes a listed file that creates no mutant', function (): void {
-    expect(runMutationGate('src/StaleSetting.php', 'INFO  No mutations created.')->getExitCode())->toBe(0);
+    expect(runMutationGate('src/StaleSettingException.php', 'INFO  No mutations created.')->getExitCode())->toBe(0);
 });
 
 it('fails a file that creates no mutant and is not listed', function (): void {
@@ -46,10 +46,10 @@ it('fails a file that creates no mutant and is not listed', function (): void {
 });
 
 it('fails a listed file that now creates mutants', function (): void {
-    $process = runMutationGate('src/StaleSetting.php', 'Score:     100.00%');
+    $process = runMutationGate('src/StaleSettingException.php', 'Score:     100.00%');
 
     expect($process->getExitCode())->toBe(1)
-        ->and($process->getOutput())->toContain('src/StaleSetting.php now creates mutants');
+        ->and($process->getOutput())->toContain('src/StaleSettingException.php now creates mutants');
 });
 
 it('passes a file with mutants that is not listed', function (): void {

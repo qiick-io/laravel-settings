@@ -6,13 +6,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Upgrade notes
 
+- Public class names, namespaces and command class names changed before 1.0; update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-in-the-next-release). No aliases ship and Artisan signatures are unchanged.
 - `create_settings_table` gains a nullable `updated_by` column: recreate the database or add it with a product migration; see [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release).
 
 ### Added
 
 - `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
-- `SettingsActorResolver` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
+- `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
 - `settings:check` fails when the `settings` table lacks `updated_by`.
+
+### Changed
+
+- Renamed exceptions with a role suffix: `StaleSetting` → `StaleSettingException`, `UndecryptableSetting` → `UndecryptableSettingException`, `SettingTypeMismatch` → `SettingTypeMismatchException`.
+- Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.
+- Moved commands to `Console\Commands` and made their names verb-first: `SettingsImportCommand` → `ImportSettingsCommand`, `SettingsExportCommand` → `ExportSettingsCommand`, `SettingsReencryptCommand` → `ReencryptSettingsCommand`, `SettingsVerifyCommand` → `VerifySettingsCommand`; `CheckSettingsCommand` kept its name and moved namespace.
+- Published configuration now uses literal defaults instead of calling package code; the two static default helpers remain deprecated for beta configs.
+- Renamed internal `SettingsConfig::boolean()` to `bool()`, `ScopeRegistry::register()`'s `instanceLike` argument to `isInstanceLike`, and `SettingsReader::group()`'s `withSecretFlags` argument to `shouldIncludeSecretFlags`.
+- Named storage limits and archive constants, split `SettingsArchive::restore()` into validation and write steps, and split the service provider's registration by feature. No behaviour changed.
 
 ## [0.1.0-beta.2] - 2026-11-27
 

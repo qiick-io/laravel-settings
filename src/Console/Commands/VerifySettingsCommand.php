@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Qiick\Settings\Console;
+namespace Qiick\Settings\Console\Commands;
 
 use Illuminate\Console\Command;
 use Qiick\Settings\Database\SettingsVerification;
 use Throwable;
 
 /** @internal Checks declared settings and their stored encryption. */
-final class SettingsVerifyCommand extends Command
+final class VerifySettingsCommand extends Command
 {
     protected $signature = 'settings:verify';
 

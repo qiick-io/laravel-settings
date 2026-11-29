@@ -6,6 +6,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Settings\Database\SettingsWriteLock;
 
 /** Provides fixed, identity-free rows for serializing writes to settings groups. */
 return new class extends Migration
@@ -18,7 +19,7 @@ return new class extends Migration
 
         DB::table('settings_write_locks')->insert(array_map(
             static fn (int $id): array => ['id' => $id],
-            range(0, 63),
+            range(0, SettingsWriteLock::MAX_BUCKET_ID),
         ));
     }
 

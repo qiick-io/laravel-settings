@@ -7,11 +7,12 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Database\SettingsArchive;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -19,13 +20,13 @@ uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
-    app(ScopeRegistry::class)->register('project', instanceLike: true);
+    app(ScopeRegistry::class)->register('project', isInstanceLike: true);
     app()->instance('archive-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->default('fallback')->scopes('instance', 'user', 'project'),
         Definition::string('token')->secret(),
         Definition::float('ratio')->in('display'),
     ]));
-    app()->tag('archive-settings-schema', SettingsSchema::class);
+    app()->tag('archive-settings-schema', SettingsSchemaContract::class);
 });
 
 function settingsArchiveFile(mixed $document): string
@@ -54,7 +55,7 @@ function settingsArchiveRow(array $changes = []): array
 }
 
 it('round-trips JSON metadata timestamps and ciphertext without exposing row IDs', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $plain = '<info>literal markup</info>';
     $settings->set(['name' => $plain, 'token' => 'synthetic backup secret', 'ratio' => 2.0]);
     $timestamp = '2026-11-25 11:00:00';
@@ -105,7 +106,7 @@ it('round-trips JSON metadata timestamps and ciphertext without exposing row IDs
 });
 
 it('validates a dry run and refuses to overwrite an existing settings table', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'already present']);
     $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
 
@@ -126,7 +127,7 @@ it('validates a dry run and refuses to overwrite an existing settings table', fu
 });
 
 it('writes the full backup document even in quiet mode', function (): void {
-    app(Settings::class)->set(['name' => 'stored value']);
+    app(SettingsContract::class)->set(['name' => 'stored value']);
     $output = new BufferedOutput;
 
     expect(Artisan::call('settings:export', ['--quiet' => true], $output))->toBe(0);
@@ -136,7 +137,7 @@ it('writes the full backup document even in quiet mode', function (): void {
 });
 
 it('diagnoses the first orphaned row without printing its key, scope identity or contents', function (): void {
-    app(Settings::class)->set(['name' => 'kept']);
+    app(SettingsContract::class)->set(['name' => 'kept']);
     $rowId = DB::table('settings')->insertGetId([
         'scope' => 'user', 'scope_id' => 'synthetic-private-id', 'group' => 'app',
         'key' => 'synthetic-retired-key', 'value' => '"synthetic plaintext"',
@@ -205,7 +206,7 @@ it('rejects malformed files and unsupported archive formats', function (mixed $d
 ]);
 
 it('refuses transfer until ciphertext has been moved off a previous key', function (): void {
-    app(Settings::class)->set(['token' => 'synthetic old key value']);
+    app(SettingsContract::class)->set(['token' => 'synthetic old key value']);
     expect(Artisan::call('settings:export'))->toBe(0);
     $file = settingsArchiveFile(Artisan::output());
     $previousKey = config('app.key');
@@ -239,7 +240,7 @@ it('restores the stored scope string and writes the legacy numeric column', func
         $row = DB::table('settings')->first();
         expect($row->scope_ref)->toBe('042')
             ->and((int) $row->scope_id)->toBe(42)
-            ->and(app(Settings::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
+            ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
     } finally {
         unlink($file);
     }
@@ -249,6 +250,32 @@ it('requires a readable archive file', function (): void {
     $this->artisan('settings:import', ['file' => sys_get_temp_dir()])
         ->expectsOutput('The settings archive is invalid or incompatible.')
         ->assertExitCode(1);
+});
+
+it('names an unreadable archive file before trying to decode it', function (): void {
+    $file = settingsArchiveFile(['version' => 1, 'settings' => []]);
+    chmod($file, 0000);
+
+    try {
+        expect(fn () => app(SettingsArchive::class)->restore($file, true))
+            ->toThrow(InvalidArgumentException::class, 'The settings archive file is unreadable.');
+    } finally {
+        chmod($file, 0600);
+        unlink($file);
+    }
+});
+
+it('does not resolve an encrypter while validating a plaintext archive', function (): void {
+    config(['app.cipher' => null]);
+    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+
+    try {
+        $this->artisan('settings:import', ['file' => $file, '--dry-run' => true])
+            ->expectsOutput('Validated 1 settings rows.')
+            ->assertSuccessful();
+    } finally {
+        unlink($file);
+    }
 });
 
 it('rolls back all inserted rows if a later chunk fails', function (): void {
@@ -299,7 +326,7 @@ it('invalidates empty group snapshots for every imported scope after commit', fu
         settingsArchiveRow(['scope' => 'project', 'value' => 'project value']),
         settingsArchiveRow(['group' => 'display', 'key' => 'ratio', 'value' => 2.5]),
     ]]);
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $project = ScopeRef::of('project', '');
     expect($settings->string('name'))->toBe('fallback')
         ->and($settings->string('name', $project))->toBe('fallback')

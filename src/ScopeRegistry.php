@@ -15,14 +15,14 @@ final class ScopeRegistry
 
     public function __construct()
     {
-        $this->register('instance', instanceLike: true);
+        $this->register('instance', isInstanceLike: true);
         $this->register('organisation');
         $this->register('user');
     }
 
-    public function register(string $scope, bool $instanceLike = false): void
+    public function register(string $scope, bool $isInstanceLike = false): void
     {
-        if (! StorageIdentifier::isValid($scope, 32)) {
+        if (! StorageIdentifier::isValid($scope, StorageIdentifier::MAX_SCOPE_NAME_LENGTH)) {
             throw new InvalidArgumentException('A settings scope name must fit in the scope column.');
         }
 
@@ -30,7 +30,7 @@ final class ScopeRegistry
             throw new InvalidArgumentException('A settings scope can only be registered once.');
         }
 
-        $this->instanceLikeScopes[$scope] = $instanceLike;
+        $this->instanceLikeScopes[$scope] = $isInstanceLike;
     }
 
     /** @internal */

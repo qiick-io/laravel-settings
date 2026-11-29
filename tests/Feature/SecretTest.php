@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Encryption\StringEncrypter;
 use Qiick\Settings\Secret;
-use Qiick\Settings\UndecryptableSetting;
+use Qiick\Settings\UndecryptableSettingException;
 
 beforeEach(function (): void {
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
@@ -50,7 +50,7 @@ it('redacts an invalid payload from decryption exceptions', function (): void {
     try {
         $secret->reveal();
         test()->fail('Invalid ciphertext was accepted.');
-    } catch (UndecryptableSetting $exception) {
+    } catch (UndecryptableSettingException $exception) {
         expect((string) $exception)->not->toContain($payload)
             ->and($exception->getPrevious())->toBeNull();
     }

@@ -8,9 +8,9 @@ use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -21,11 +21,11 @@ beforeEach(function (): void {
         Definition::string('token')->secret(),
         Definition::string('current')->secret(),
     ]));
-    app()->tag('rotation-settings-schema', SettingsSchema::class);
+    app()->tag('rotation-settings-schema', SettingsSchemaContract::class);
 });
 
 it('rotates previous keys only and leaves the database untouched in dry run', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['token' => 'synthetic previous-key value']);
     $retiredCiphertext = app(StringEncrypter::class)->encryptString('synthetic undeclared value');
     DB::table('settings')->insert([
@@ -52,6 +52,7 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     Date::setTestNow('2026-11-25 11:00:00 UTC');
     $database = DB::connection()->getPdo();
     $database->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+
     try {
         $this->artisan('settings:reencrypt')
             ->expectsOutput('Re-encrypted 2 settings rows.')
@@ -125,7 +126,7 @@ it('fails without modifying ciphertext when the group write lock is unavailable'
 });
 
 it('refreshes the memo after rotating a previously read secret', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['token' => 'synthetic rotation secret']);
     $previousKey = config('app.key');
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => [$previousKey]]);
