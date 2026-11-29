@@ -27,9 +27,9 @@ The security properties S1–S10 are in [security-checklist.md](security-checkli
 
 | Item | Status |
 | --- | --- |
-| `public_id` on every row | not added: the natural key is the public identity and the numeric primary key never leaves the database, so a duplicate public identifier would add an unvalidated column; a nullable `public_id` is additive |
+| `public_id` on every row | not added: the natural key (scope, scope_id, group, key) is the public identity and the bigint never leaves the database; a nullable `public_id` can be added later as an additive change |
 | Organisation-scoped settings | supported by `ScopeRef::organisation()` and tested; no package-owned key needs an organisation before 1.0, so none is shipped by default |
-| Erasure of organisation-scoped rows | not part of user erasure: organisation settings are shared, so erasing one person must not delete them; `SettingsEraser` refuses an organisation ID (`OrganisationScopeUnsupportedException`) and organisation removal belongs to the product |
+| Erasure of organisation-scoped rows | not part of user erasure: `SettingsEraser` refuses an organisation ID (`OrganisationScopeUnsupportedException`); organisation removal is the product's |
 | Externa `scope_ref`, dedupe archive and additive lock-table release | product work: the package stores settings, not product-specific references or deduplication policies; `settings.columns` covers only the column names |
 | `metadata` json, `encryption` and `revision` version columns | implemented in the schema |
 
