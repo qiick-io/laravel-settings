@@ -45,10 +45,19 @@ it('fails boot when a present storage option is invalid', function (string $opti
     'null strict' => ['settings.encryption.strict', null],
     'null scope column' => ['settings.columns.scope_id', null],
     'empty scope column' => ['settings.columns.scope_id', ''],
+    'overlong scope column' => ['settings.columns.scope_id', str_repeat('a', 64)],
+    'scope column beyond the index limit' => ['settings.columns.scope_id', str_repeat('a', 65)],
     'column expression' => ['settings.columns.scope_id', 'scope_id->name'],
     'invalid legacy' => ['settings.columns.legacy_scope_id', []],
     'duplicate columns' => ['settings.columns.legacy_scope_id', 'scope_id'],
 ]);
+
+it('accepts a scope column at the longest indexable name length', function (): void {
+    $column = str_repeat('a', 63);
+    config(['settings.columns.scope_id' => $column]);
+
+    expect($this->app->make(SettingsConfig::class)->scopeIdColumn())->toBe($column);
+});
 
 it('keeps scope column aliases separate from the other settings columns', function (string $column): void {
     config(['settings.columns.scope_id' => strtoupper($column)]);

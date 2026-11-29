@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Qiick\Settings\Console;
+namespace Qiick\Settings\Console\Commands;
 
 use Illuminate\Console\Command;
 use Qiick\Settings\Database\SettingsKeyRotation;
 use Throwable;
 
 /** @internal Moves ciphertext from previous Laravel keys to the current key. */
-final class SettingsReencryptCommand extends Command
+final class ReencryptSettingsCommand extends Command
 {
     protected $signature = 'settings:reencrypt {--dry-run : Count rows without updating them}';
 

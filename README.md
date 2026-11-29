@@ -40,7 +40,7 @@ php artisan settings:check
 
 ## Declaring settings
 
-Implement `Qiick\Settings\SettingsSchema` and tag the implementation in your Laravel service provider with `SettingsSchema::class`. Declare each setting key once across all tagged schemas.
+Implement `Qiick\Settings\Contracts\SettingsSchemaContract` and tag the implementation in your Laravel service provider with `SettingsSchemaContract::class`. Declare each setting key once across all tagged schemas.
 
 ```php
 return [
@@ -53,19 +53,19 @@ return [
 
 Definitions use the `app` group and allow only the `instance` scope by default. Use `in()` and `scopes()` to opt into other groups and scopes. Closures supply defaults on demand.
 
-`json()` accepts PHP lists and associative arrays. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatch`.
+`json()` accepts PHP lists and associative arrays. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
 
 Secret definitions use `string()->secret()` and have a null default. The package reads secrets from encrypted database values. Products that provide their own environment fallback handle it in application code.
 
 ## Reading and editing settings
 
-Resolve `Qiick\Settings\Settings` from the Laravel container. Typed reads use the stored value or the declared default. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
+Resolve `Qiick\Settings\Contracts\SettingsContract` from the Laravel container. Typed reads use the stored value or the declared default. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
 
-Typed reads throw `InvalidArgumentException` for an undeclared key, a type or enum mismatch, or a scope the definition does not allow. When a stored non-secret value fails validation, the reader reports `SettingTypeMismatch` and returns the declared default.
+Typed reads throw `InvalidArgumentException` for an undeclared key, a type or enum mismatch, or a scope the definition does not allow. When a stored non-secret value fails validation, the reader reports `SettingTypeMismatchException` and returns the declared default.
 
 After a `set()` or `forget()` commits, `SettingsUpdatedEvent` carries the scope, group and changed key names.
 
-Read the group's `revision($group, $scope)` before reading its edit values. Pass that revision as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSetting` if another write changed its revision. The revision is monotonic across writes and clears. An empty group starts at zero.
+Read the group's `revision($group, $scope)` before reading its edit values. Pass that revision as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSettingException` if another write changed its revision. The revision is monotonic across writes and clears. An empty group starts at zero.
 
 `forget()` clears the stored value and advances the revision, so subsequent reads use the default. An unconditional `set()` can update several groups in one transaction.
 
@@ -93,7 +93,7 @@ The JSON export contains ciphertext bound to the current `APP_KEY`. Treat it as 
 
 **Assets.** Product configuration that changes security behaviour (two-factor requirements, password policy, alert routing) and the secrets stored next to it (OIDC client secrets, webhook and API credentials).
 
-**Trust boundaries.** Values written through `Settings::set()` come from product code, often from an admin form: the package treats the key, scope and value as untrusted and validates them against the declared schema. The product decides who may edit which scope (its Policies). The application's `APP_KEY` and database credentials are trusted.
+**Trust boundaries.** Values written through `SettingsContract::set()` come from product code, often from an admin form: the package treats the key, scope and value as untrusted and validates them against the declared schema. The product decides who may edit which scope (its Policies). The application's `APP_KEY` and database credentials are trusted.
 
 | Threat | Control | Checklist |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ The JSON export contains ciphertext bound to the current `APP_KEY`. Treat it as 
 | A rolled-back write poisons the memo | the memo is invalidated after the outer commit only | S7 |
 | Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, ID and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest` |
 | Key rotation breaks secrets | `APP_PREVIOUS_KEYS` keeps them readable; `settings:reencrypt` moves rows under the group lock | S9 |
-| An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSetting`; non-strict reads it as absent | S10 |
+| An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSettingException`; non-strict reads it as absent | S10 |
 | A partial write or restore | multi-group writes, archive imports and the eraser each run in one transaction; an import validates the whole file before writing | `SettingsRuntimeTest`, `SettingsArchiveTest` |
 
 **Out of scope, owned by the product.** Authorization of who edits which scope, environment-variable fallbacks for secrets, protection of `settings:export` files (they hold ciphertext bound to `APP_KEY`), database backups, and the `APP_KEY` itself: anyone holding it and the database can read every secret.

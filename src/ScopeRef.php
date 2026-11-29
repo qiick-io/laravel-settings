@@ -64,7 +64,7 @@ final readonly class ScopeRef
 
     private static function identified(string $scope, string $id): self
     {
-        if (! StorageIdentifier::isValid($id, 36)) {
+        if (! StorageIdentifier::isValid($id, StorageIdentifier::MAX_SCOPE_ID_LENGTH)) {
             throw new InvalidArgumentException('A settings scope identifier must fit in the scope ID column.');
         }
 

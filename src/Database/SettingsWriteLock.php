@@ -13,13 +13,20 @@ final class SettingsWriteLock
 {
     public const string TABLE = 'settings_write_locks';
 
+    // Must stay a power of two: a bucket is the group hash masked with MAX_BUCKET_ID, and the migration seeds
+    // one lock row per bucket. Line coverage never records a constant declaration, so Pest reports these
+    // mutants as uncovered.
+    public const int BUCKET_COUNT = 64; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    public const int MAX_BUCKET_ID = self::BUCKET_COUNT - 1; // @pest-mutate-ignore: MinusToPlus,IncrementInteger,DecrementInteger
+
     /** @param list<string> $groups */
     public function acquire(Connection $connection, ScopeRef $scope, array $groups): void
     {
         $buckets = [];
 
         foreach ($groups as $group) {
-            $bucket = crc32(serialize([$scope->scope, $scope->id, $group])) & 63;
+            $bucket = crc32(serialize([$scope->scope, $scope->id, $group])) & self::MAX_BUCKET_ID;
             $buckets[$bucket] = $bucket;
         }
 
@@ -30,7 +37,7 @@ final class SettingsWriteLock
 
     public function acquireAll(Connection $connection): void
     {
-        $this->lockBuckets($connection, range(0, 63));
+        $this->lockBuckets($connection, range(0, self::MAX_BUCKET_ID));
     }
 
     /** @param list<int> $buckets */

@@ -32,12 +32,12 @@ no_mutant_files=(
   src/Erasure/OrganisationScopeUnsupportedException.php # exception with a fixed message
   src/Events/SettingsUpdatedEvent.php # readonly event payload
   src/Events/SubjectErasedEvent.php # readonly event payload
-  src/Settings.php # interface
-  src/SettingsActorResolver.php # interface
-  src/SettingsSchema.php # interface
-  src/SettingTypeMismatch.php # exception with a fixed message
-  src/StaleSetting.php # exception with a fixed message
-  src/UndecryptableSetting.php # exception with a fixed message
+  src/Contracts/SettingsActorResolverContract.php # interface
+  src/Contracts/SettingsContract.php # interface
+  src/Contracts/SettingsSchemaContract.php # interface
+  src/SettingTypeMismatchException.php # exception with a fixed message
+  src/StaleSettingException.php # exception with a fixed message
+  src/UndecryptableSettingException.php # exception with a fixed message
 )
 
 shard=${MUTATE_SHARD:-1}

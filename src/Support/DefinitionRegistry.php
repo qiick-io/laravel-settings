@@ -6,9 +6,9 @@ namespace Qiick\Settings\Support;
 
 use Illuminate\Contracts\Container\Container;
 use InvalidArgumentException;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\SettingsSchema;
 use Throwable;
 
 /** @internal Combines application schemas after providers have registered their scopes. */
@@ -31,9 +31,9 @@ final class DefinitionRegistry
 
         $definitions = [];
 
-        foreach ($this->container->tagged(SettingsSchema::class) as $schema) {
-            if (! $schema instanceof SettingsSchema) {
-                throw new InvalidArgumentException('A tagged settings schema must implement SettingsSchema.');
+        foreach ($this->container->tagged(SettingsSchemaContract::class) as $schema) {
+            if (! $schema instanceof SettingsSchemaContract) {
+                throw new InvalidArgumentException('A tagged settings schema must implement SettingsSchemaContract.');
             }
 
             try {

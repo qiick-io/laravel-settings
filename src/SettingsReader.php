@@ -49,14 +49,14 @@ final readonly class SettingsReader
 
         try {
             if ($row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($row->value)) {
-                throw new UndecryptableSetting('The settings secret has invalid storage.');
+                throw new UndecryptableSettingException('The settings secret has invalid storage.');
             }
 
             $secret = Secret::fromCiphertext($row->value);
             $secret->reveal();
 
             return $secret;
-        } catch (UndecryptableSetting $exception) {
+        } catch (UndecryptableSettingException $exception) {
             if ($this->config->shouldUseStrictEncryption()) {
                 throw $exception;
             }
@@ -66,7 +66,7 @@ final readonly class SettingsReader
     }
 
     /** @return array<array-key, mixed> */
-    public function group(string $group, ScopeRef $scope, bool $withSecretFlags): array
+    public function group(string $group, ScopeRef $scope, bool $shouldIncludeSecretFlags): array
     {
         $rows = $this->memo->rows($scope, $group);
         $values = [];
@@ -80,7 +80,7 @@ final readonly class SettingsReader
             $row = $rows->get($definition->key);
 
             if ($definition->isSecret()) {
-                if ($withSecretFlags) {
+                if ($shouldIncludeSecretFlags) {
                     $flags['has_'.$definition->key] = $row?->encryption === Setting::LARAVEL_ENCRYPTION
                         && is_string($row->value);
                 }
@@ -123,7 +123,7 @@ final readonly class SettingsReader
         $value = $definition->fromStoredValue($row->value);
 
         if ($row->encryption !== null || ! $definition->accepts($value)) {
-            $this->reporter->report(new SettingTypeMismatch("Stored setting {$definition->key} does not match its declared type."));
+            $this->reporter->report(new SettingTypeMismatchException("Stored setting {$definition->key} does not match its declared type."));
 
             return $definition->defaultValue();
         }

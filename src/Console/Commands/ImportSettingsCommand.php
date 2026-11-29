@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\Settings\Console;
+namespace Qiick\Settings\Console\Commands;
 
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -11,7 +11,7 @@ use Qiick\Settings\Database\SettingsArchive;
 use Throwable;
 
 /** @internal Restores a verified settings backup into an empty store. */
-final class SettingsImportCommand extends Command
+final class ImportSettingsCommand extends Command
 {
     protected $signature = 'settings:import {file : Path to the JSON settings archive} {--dry-run : Validate the archive without writing}';
 

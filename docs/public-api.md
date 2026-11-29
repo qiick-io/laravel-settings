@@ -13,12 +13,12 @@ Laravel discovers the package's provider through Composer.
 - `Qiick\Settings\ScopeRef` (class)
 - `Qiick\Settings\ScopeRegistry` (class)
 - `Qiick\Settings\Secret` (class)
-- `Qiick\Settings\Settings` (interface)
-- `Qiick\Settings\SettingsActorResolver` (interface)
-- `Qiick\Settings\SettingsSchema` (interface)
-- `Qiick\Settings\SettingTypeMismatch` (class)
-- `Qiick\Settings\StaleSetting` (class)
-- `Qiick\Settings\UndecryptableSetting` (class)
+- `Qiick\Settings\Contracts\SettingsActorResolverContract` (interface)
+- `Qiick\Settings\Contracts\SettingsContract` (interface)
+- `Qiick\Settings\Contracts\SettingsSchemaContract` (interface)
+- `Qiick\Settings\SettingTypeMismatchException` (class)
+- `Qiick\Settings\StaleSettingException` (class)
+- `Qiick\Settings\UndecryptableSettingException` (class)
 - `Qiick\Settings\Testing\ArraySettingsSchema` (class)
 
 `ScopeRef` exposes its scope name and identifier as readonly strings. Use `instance()` for instance settings, `organisation($uuid)` for an organisation, and `user($user)` for a user. An organisation UUID is normalized to lowercase.
@@ -27,17 +27,17 @@ Register a custom scope on the application's `ScopeRegistry` before passing its 
 
 Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. Defaults are described in the [README](../README.md#declaring-settings).
 
-Tag `SettingsSchema` implementations with `SettingsSchema::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes.
+Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes.
 
 `Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
 
-`Settings` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatch`.
+`SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
-`Settings::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSetting`.
+`SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
 `set()` and `forget()` dispatch one `SettingsUpdatedEvent` per changed group after the outer transaction commits. The event carries the scope, group and written key names. Listeners read settings through the typed API if they need the new values.
 
-`SettingsActorResolver::actorPublicId()` names who is writing: a public UUID, or null for console, queue and system writes. `set()` and `forget()` store it lowercased in `settings.updated_by` and reject any other value with `InvalidArgumentException`. The default reads the UUID `public_id` of the user on the default guard and records null without one. A product whose writes also come from API keys, MCP clients or other guards binds its own implementation in the container.
+`SettingsActorResolverContract::actorPublicId()` names who is writing: a public UUID, or null for console, queue and system writes. `set()` and `forget()` store it lowercased in `settings.updated_by` and reject any other value with `InvalidArgumentException`. The default reads the UUID `public_id` of the user on the default guard and records null without one. A product whose writes also come from API keys, MCP clients or other guards binds its own implementation in the container.
 
 `SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their canonical string scope ID and clear `updated_by` on other rows the user last wrote, matched by `$userPublicId`, reported as `anonymised` in the `settings` store. Passing an organisation ID raises `OrganisationScopeUnsupportedException`, including in dry runs. A dry run returns the counts without modifying either store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
 
@@ -48,7 +48,7 @@ Publish `config/settings.php` with the `settings-config` tag.
 - `settings.migrations.load` controls whether Laravel discovers the package migrations. Defaults to `true`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. Defaults to `scope_id`.
 - `settings.columns.legacy_scope_id` names an optional numeric identifier column to keep in sync. Defaults to `null`.
-- `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSetting` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
+- `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
 
 ## Commands
 

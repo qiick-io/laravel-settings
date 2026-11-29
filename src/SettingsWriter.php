@@ -14,6 +14,7 @@ use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
+use Qiick\Settings\Contracts\SettingsActorResolverContract;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Database\SettingsWriteLock;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
@@ -31,7 +32,7 @@ final readonly class SettingsWriter
         private DefinitionRegistry $definitions,
         private SettingsGroupMemo $memo,
         private Dispatcher $events,
-        private SettingsActorResolver $actors,
+        private SettingsActorResolverContract $actors,
     ) {}
 
     /** @param array<array-key, mixed> $values */
@@ -57,7 +58,7 @@ final readonly class SettingsWriter
                 $current = $this->table->lockedRevision($scope, $group);
 
                 if ($expectedRevision !== null && $expectedRevision !== $current) {
-                    throw new StaleSetting('The settings group revision changed.');
+                    throw new StaleSettingException('The settings group revision changed.');
                 }
 
                 $this->write($connection, $scope, $group, $prepared[$group], SettingsTable::nextRevision($current));

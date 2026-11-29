@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\Settings\Console;
+namespace Qiick\Settings\Console\Commands;
 
 use Illuminate\Console\Command;
 use Qiick\Settings\Database\OrphanedSettingException;
@@ -11,7 +11,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
 /** @internal Writes a verified settings backup as JSON. */
-final class SettingsExportCommand extends Command
+final class ExportSettingsCommand extends Command
 {
     protected $signature = 'settings:export';
 

@@ -7,4 +7,4 @@ namespace Qiick\Settings;
 use RuntimeException;
 
 /** @api The settings group changed since the caller read its revision. */
-final class StaleSetting extends RuntimeException {}
+final class StaleSettingException extends RuntimeException {}

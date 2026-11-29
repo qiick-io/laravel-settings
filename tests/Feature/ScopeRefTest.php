@@ -51,7 +51,7 @@ it('resolves custom scopes from the current application', function (): void {
     expect(fn () => ScopeRef::of('project', ''))->toThrow(InvalidArgumentException::class);
 
     $registry = $this->app->make(ScopeRegistry::class);
-    $registry->register('project', instanceLike: true);
+    $registry->register('project', isInstanceLike: true);
     $registry->register('team');
 
     expect(ScopeRef::of('project', '')->scope)->toBe('project')
@@ -61,7 +61,7 @@ it('resolves custom scopes from the current application', function (): void {
 });
 
 it('rejects a nonempty identifier for an instance-like scope', function (): void {
-    $this->app->make(ScopeRegistry::class)->register('project', instanceLike: true);
+    $this->app->make(ScopeRegistry::class)->register('project', isInstanceLike: true);
 
     expect(fn () => ScopeRef::of('instance', '42'))->toThrow(InvalidArgumentException::class)
         ->and(fn () => ScopeRef::of('project', '42'))->toThrow(InvalidArgumentException::class);
@@ -95,5 +95,5 @@ it('rejects invalid and duplicate scope registrations', function (): void {
     $registry->register($name);
 
     expect(ScopeRef::of($name, 'id')->scope)->toBe($name)
-        ->and(fn () => $registry->register($name, instanceLike: true))->toThrow(InvalidArgumentException::class);
+        ->and(fn () => $registry->register($name, isInstanceLike: true))->toThrow(InvalidArgumentException::class);
 });

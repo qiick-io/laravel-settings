@@ -2,13 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Qiick\Settings;
+namespace Qiick\Settings\Contracts;
 
 use BackedEnum;
+use Qiick\Settings\ScopeRef;
+use Qiick\Settings\Secret;
 use SensitiveParameter;
 
 /** @api Reads and writes declared settings for an application scope. */
-interface Settings
+interface SettingsContract
 {
     public function string(string $key, ?ScopeRef $scope = null): ?string;
 

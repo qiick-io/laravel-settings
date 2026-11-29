@@ -10,15 +10,15 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Settings\Contracts\SettingsActorResolverContract;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsActorResolver;
-use Qiick\Settings\SettingsSchema;
-use Qiick\Settings\SettingTypeMismatch;
-use Qiick\Settings\StaleSetting;
+use Qiick\Settings\SettingTypeMismatchException;
+use Qiick\Settings\StaleSettingException;
 use Qiick\Settings\Testing\ArraySettingsSchema;
-use Qiick\Settings\UndecryptableSetting;
+use Qiick\Settings\UndecryptableSettingException;
 
 uses(DatabaseMigrations::class);
 
@@ -52,11 +52,11 @@ beforeEach(function (): void {
         Definition::string('footer')->in('design'),
         Definition::string('42')->in('13'),
     ]));
-    app()->tag('runtime-settings-schema', SettingsSchema::class);
+    app()->tag('runtime-settings-schema', SettingsSchemaContract::class);
 });
 
 it('round-trips the declared scalar, array and enum types', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     expect($settings->string('name'))->toBe('default name')
         ->and($settings->int('limit'))->toBe(5)
         ->and($settings->bool('enabled'))->toBeFalse()
@@ -69,7 +69,7 @@ it('round-trips the declared scalar, array and enum types', function (): void {
         'modules' => ['two' => false], 'policy' => RuntimePasswordPolicy::Required,
     ]);
 
-    expect(app(Settings::class))->toBe($settings)
+    expect(app(SettingsContract::class))->toBe($settings)
         ->and($settings->string('name'))->toBe('saved name')
         ->and($settings->int('limit'))->toBe(0)
         ->and($settings->bool('enabled'))->toBeTrue()
@@ -80,7 +80,7 @@ it('round-trips the declared scalar, array and enum types', function (): void {
 });
 
 it('keeps scopes isolated and restricts writes to declared keys and types', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $user = ScopeRef::of('user', '42');
     $settings->set([
         'name' => 'user name', 'limit' => 9, 'enabled' => true, 'ratio' => 2.5,
@@ -105,24 +105,24 @@ it('keeps scopes isolated and restricts writes to declared keys and types', func
 });
 
 it('rejects invalid typed reads even when the setting has no stored row', function (Closure $read, string $message): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     expect($settings->bool('two_factor_required'))->toBeTrue()
         ->and(fn () => $read($settings))->toThrow(InvalidArgumentException::class, $message);
 })->with([
-    'unknown security flag' => [fn (Settings $settings) => $settings->bool('two_factor_requird'), 'Setting two_factor_requird is not declared.'],
-    'unknown secret' => [fn (Settings $settings) => $settings->secret('missing'), 'Setting missing is not declared.'],
-    'wrong scope' => [fn (Settings $settings) => $settings->bool('two_factor_required', ScopeRef::of('user', '42')), 'Setting two_factor_required is not declared for scope user.'],
-    'wrong secret scope' => [fn (Settings $settings) => $settings->secret('token', ScopeRef::of('user', '42')), 'Setting token is not declared for scope user.'],
-    'wrong getter' => [fn (Settings $settings) => $settings->string('enabled'), 'Setting enabled cannot be read as string.'],
-    'wrong enum' => [fn (Settings $settings) => $settings->enum('policy', RuntimeIntegerPolicy::class), 'Setting policy cannot be read as enum.'],
-    'secret read as string' => [fn (Settings $settings) => $settings->string('token'), 'Setting token cannot be read as string.'],
-    'public setting read as secret' => [fn (Settings $settings) => $settings->secret('name'), 'Setting name cannot be read as a secret.'],
+    'unknown security flag' => [fn (SettingsContract $settings) => $settings->bool('two_factor_requird'), 'Setting two_factor_requird is not declared.'],
+    'unknown secret' => [fn (SettingsContract $settings) => $settings->secret('missing'), 'Setting missing is not declared.'],
+    'wrong scope' => [fn (SettingsContract $settings) => $settings->bool('two_factor_required', ScopeRef::of('user', '42')), 'Setting two_factor_required is not declared for scope user.'],
+    'wrong secret scope' => [fn (SettingsContract $settings) => $settings->secret('token', ScopeRef::of('user', '42')), 'Setting token is not declared for scope user.'],
+    'wrong getter' => [fn (SettingsContract $settings) => $settings->string('enabled'), 'Setting enabled cannot be read as string.'],
+    'wrong enum' => [fn (SettingsContract $settings) => $settings->enum('policy', RuntimeIntegerPolicy::class), 'Setting policy cannot be read as enum.'],
+    'secret read as string' => [fn (SettingsContract $settings) => $settings->string('token'), 'Setting token cannot be read as string.'],
+    'public setting read as secret' => [fn (SettingsContract $settings) => $settings->secret('name'), 'Setting name cannot be read as a secret.'],
 ]);
 
 it('reports mismatched database values without including the stored value', function (): void {
     $reporter = Mockery::mock(ExceptionHandler::class);
     $reporter->shouldReceive('report')->times(4)->with(Mockery::on(static function (Throwable $exception): bool {
-        return $exception instanceof SettingTypeMismatch && ! str_contains((string) $exception, 'synthetic-invalid-value');
+        return $exception instanceof SettingTypeMismatchException && ! str_contains((string) $exception, 'synthetic-invalid-value');
     }));
     app()->instance(ExceptionHandler::class, $reporter);
     DB::table('settings')->insert([
@@ -130,19 +130,19 @@ it('reports mismatched database values without including the stored value', func
         ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => '"synthetic-invalid-value"', 'encryption' => null],
         ['scope' => 'instance', 'group' => 'app', 'key' => 'enabled', 'value' => 'true', 'encryption' => 'laravel-v1'],
     ]);
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
 
     expect($settings->int('limit'))->toBe(5)
         ->and($settings->enum('policy', RuntimePasswordPolicy::class))->toBe(RuntimePasswordPolicy::Optional);
     DB::table('settings')->where('key', 'policy')->update(['value' => '1', 'revision' => 2]);
     app()->forgetScopedInstances();
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     expect($settings->enum('policy', RuntimePasswordPolicy::class))->toBe(RuntimePasswordPolicy::Optional)
         ->and($settings->bool('enabled'))->toBeFalse();
 });
 
 it('stores ciphertext and exposes only a presence flag for secret settings', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $plaintext = 'synthetic database secret';
     expect($settings->secret('token'))->toBeNull()->and($settings->forEdit('app')['has_token'])->toBeFalse();
     $settings->set(['name' => 'editable', 'token' => $plaintext]);
@@ -168,13 +168,13 @@ it('stores ciphertext and exposes only a presence flag for secret settings', fun
 });
 
 it('fails closed when a stored secret is corrupt or plaintext', function (?string $encryption, string $value): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token',
         'value' => $value, 'encryption' => $encryption,
     ]);
 
-    expect(fn () => $settings->secret('token'))->toThrow(UndecryptableSetting::class);
+    expect(fn () => $settings->secret('token'))->toThrow(UndecryptableSettingException::class);
     config(['settings.encryption.strict' => false]);
     expect($settings->secret('token'))->toBeNull();
 })->with([
@@ -185,7 +185,7 @@ it('fails closed when a stored secret is corrupt or plaintext', function (?strin
 ]);
 
 it('uses previous Laravel keys for stored secrets during rotation', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $previousKey = config('app.key');
     $settings->set(['token' => 'synthetic rotation value']);
     config([
@@ -199,7 +199,7 @@ it('uses previous Laravel keys for stored secrets during rotation', function ():
 });
 
 it('advances the group revision even when writing a different key or clearing a value', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     expect($settings->revision('app'))->toBe(0);
     $settings->set(['name' => 'created'], expectedRevision: 0);
     expect($settings->revision('app'))->toBe(1);
@@ -210,14 +210,14 @@ it('advances the group revision even when writing a different key or clearing a 
     expect($settings->revision('app'))->toBe(3)
         ->and($settings->string('name'))->toBe('default name')
         ->and(DB::table('settings')->where('key', 'name')->first()->value)->toBeNull()
-        ->and(fn () => $settings->set(['name' => 'stale'], expectedRevision: 1))->toThrow(StaleSetting::class);
+        ->and(fn () => $settings->set(['name' => 'stale'], expectedRevision: 1))->toThrow(StaleSettingException::class);
 
     $settings->set(['name' => 'recreated'], expectedRevision: 3);
     expect($settings->revision('app'))->toBe(4)->and($settings->string('name'))->toBe('recreated');
 });
 
 it('accepts a conditional batch only within one group and writes unconditional groups atomically', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
 
     expect(fn () => $settings->set(['name' => 'app', 'footer' => 'design'], expectedRevision: 0))
         ->toThrow(InvalidArgumentException::class, 'one settings group')
@@ -231,10 +231,11 @@ it('accepts a conditional batch only within one group and writes unconditional g
 });
 
 it('rolls back values and revisions with an enclosing transaction', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'before']);
 
     DB::beginTransaction();
+
     try {
         $settings->set(['name' => 'inside', 'footer' => 'inside']);
         expect($settings->string('name'))->toBe('inside')->and($settings->revision('app'))->toBe(2);
@@ -248,7 +249,7 @@ it('rolls back values and revisions with an enclosing transaction', function ():
 });
 
 it('rejects a batch whose JSON or group revision cannot be stored', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set([]);
     expect($settings->revision('app'))->toBe(0);
     expect(fn () => $settings->set(['name' => 'first', 'modules' => [INF]]))
@@ -271,7 +272,7 @@ it('uses the configured scope ID column and dual writes the legacy identifier', 
     Schema::table('settings', fn (Blueprint $table) => $table->unsignedBigInteger('scope_id')->nullable());
     config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref', 'settings.columns.legacy_scope_id' => 'scope_id']);
 
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $user = ScopeRef::of('user', '042');
     $settings->set(['name' => 'user'], $user);
     $settings->set(['name' => 'instance']);
@@ -293,12 +294,12 @@ it('uses fixed identity-free locks and refuses a write when its lock row is miss
         ->toBe(range(0, 63));
     DB::table('settings_write_locks')->where('id', 36)->delete();
 
-    expect(fn () => app(Settings::class)->set(['name' => 'blocked']))->toThrow(RuntimeException::class)
+    expect(fn () => app(SettingsContract::class)->set(['name' => 'blocked']))->toThrow(RuntimeException::class)
         ->and(DB::table('settings')->count())->toBe(0);
 });
 
 it('supports numeric keys and groups and normalizes a string database revision', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['42' => 'numeric']);
     $database = DB::connection()->getPdo();
     $database->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
@@ -312,7 +313,7 @@ it('supports numeric keys and groups and normalizes a string database revision',
 });
 
 it('preserves the creation time and records the last write in UTC', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     Date::setTestNow('2026-11-25 09:00:00 UTC');
 
     try {
@@ -329,7 +330,7 @@ it('preserves the creation time and records the last write in UTC', function ():
 });
 
 it('records the public ID of the user on the default guard, never the internal key', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $updatedBy = fn (): ?string => DB::table('settings')->where('key', 'name')->value('updated_by');
 
     $this->actingAs(new GenericUser(['id' => 42, 'public_id' => 'B8D0A6C8-3F2E-4F0A-9D7E-1C5B2A3E4F60']));
@@ -356,7 +357,7 @@ it('records the public ID of the user on the default guard, never the internal k
 });
 
 it('records the actor of a product-bound resolver, such as an API key owner', function (): void {
-    app()->instance(SettingsActorResolver::class, new class implements SettingsActorResolver
+    app()->instance(SettingsActorResolverContract::class, new class implements SettingsActorResolverContract
     {
         public function actorPublicId(): ?string
         {
@@ -365,13 +366,13 @@ it('records the actor of a product-bound resolver, such as an API key owner', fu
     });
     app()->forgetScopedInstances();
 
-    app(Settings::class)->set(['name' => 'through the API']);
+    app(SettingsContract::class)->set(['name' => 'through the API']);
 
     expect(DB::table('settings')->where('key', 'name')->value('updated_by'))->toBe('0e9d8c7b-6a5f-4e3d-9c2b-1a0f9e8d7c6b');
 });
 
 it('rejects a resolver that returns an internal key instead of a public UUID', function (): void {
-    app()->instance(SettingsActorResolver::class, new class implements SettingsActorResolver
+    app()->instance(SettingsActorResolverContract::class, new class implements SettingsActorResolverContract
     {
         public function actorPublicId(): ?string
         {
@@ -380,7 +381,7 @@ it('rejects a resolver that returns an internal key instead of a public UUID', f
     });
     app()->forgetScopedInstances();
 
-    expect(fn () => app(Settings::class)->set(['name' => 'rejected']))
+    expect(fn () => app(SettingsContract::class)->set(['name' => 'rejected']))
         ->toThrow(InvalidArgumentException::class, 'The settings actor resolver must return a UUID or null.')
         ->and(DB::table('settings')->count())->toBe(0);
 });

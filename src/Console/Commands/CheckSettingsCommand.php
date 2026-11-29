@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Qiick\Settings\Console;
+namespace Qiick\Settings\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Schema;
@@ -64,8 +64,8 @@ final class CheckSettingsCommand extends Command
             return self::FAILURE;
         }
 
-        if ($lockIds !== range(0, 63)) {
-            $this->error('The settings write locks table must contain IDs 0 through 63.');
+        if ($lockIds !== range(0, SettingsWriteLock::MAX_BUCKET_ID)) {
+            $this->error('The settings write locks table must contain IDs 0 through '.SettingsWriteLock::MAX_BUCKET_ID.'.');
 
             return self::FAILURE;
         }

@@ -5,9 +5,9 @@ declare(strict_types=1);
 use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -25,11 +25,11 @@ beforeEach(function (): void {
         Definition::string('secondary')->secret(),
         Definition::enum('policy', VerifiedSettingsPolicy::class),
     ]));
-    app()->tag('verification-settings-schema', SettingsSchema::class);
+    app()->tag('verification-settings-schema', SettingsSchemaContract::class);
 });
 
 it('verifies declared rows, encrypted values and cleared secrets', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'plain setting', 'token' => 'synthetic secret', 'secondary' => null, 'policy' => VerifiedSettingsPolicy::Required]);
 
     $this->artisan('settings:verify')

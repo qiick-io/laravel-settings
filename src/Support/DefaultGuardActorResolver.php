@@ -6,10 +6,10 @@ namespace Qiick\Settings\Support;
 
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Support\Str;
-use Qiick\Settings\SettingsActorResolver;
+use Qiick\Settings\Contracts\SettingsActorResolverContract;
 
 /** @internal Resolves the public ID of the user on the default guard; users without a UUID `public_id` are not recorded. */
-final class DefaultGuardActorResolver implements SettingsActorResolver
+final class DefaultGuardActorResolver implements SettingsActorResolverContract
 {
     public function actorPublicId(): ?string
     {

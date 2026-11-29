@@ -10,13 +10,13 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Qiick\Settings\Cache\SettingsGroupMemo;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
-use Qiick\Settings\UndecryptableSetting;
+use Qiick\Settings\UndecryptableSettingException;
 
 uses(DatabaseMigrations::class);
 
@@ -28,11 +28,11 @@ beforeEach(function (): void {
         Definition::string('token')->secret(),
         Definition::string('footer')->in('design'),
     ]));
-    app()->tag('request-settings-schema', SettingsSchema::class);
+    app()->tag('request-settings-schema', SettingsSchemaContract::class);
 });
 
 it('loads each group once per request without accessing the Laravel cache', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'from database']);
     Event::fake([CacheHit::class, CacheMissed::class, KeyWritten::class]);
     DB::enableQueryLog();
@@ -46,7 +46,7 @@ it('loads each group once per request without accessing the Laravel cache', func
         expect(DB::getQueryLog())->toHaveCount(1);
 
         app()->forgetScopedInstances();
-        expect(app(Settings::class)->string('name'))->toBe('from database')
+        expect(app(SettingsContract::class)->string('name'))->toBe('from database')
             ->and(DB::getQueryLog())->toHaveCount(2);
     } finally {
         DB::disableQueryLog();
@@ -56,7 +56,7 @@ it('loads each group once per request without accessing the Laravel cache', func
 
 it('uses an existing value as soon as a new request starts with its key declared', function (): void {
     DB::table('settings')->insert(['scope' => 'instance', 'group' => 'app', 'key' => 'banner', 'value' => '"stored"']);
-    expect(app(Settings::class)->all('app'))->toBe(['name' => null]);
+    expect(app(SettingsContract::class)->all('app'))->toBe(['name' => null]);
 
     app()->forgetScopedInstances();
     app()->instance('request-settings-schema', new ArraySettingsSchema([
@@ -64,11 +64,11 @@ it('uses an existing value as soon as a new request starts with its key declared
         Definition::string('banner')->default('default'),
     ]));
 
-    expect(app(Settings::class)->string('banner'))->toBe('stored');
+    expect(app(SettingsContract::class)->string('banner'))->toBe('stored');
 });
 
 it('reuses a memo through rollback and refreshes it after the outer commit', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $memo = app(SettingsGroupMemo::class);
     $scope = ScopeRef::instance();
     $settings->set(['name' => 'before']);
@@ -103,7 +103,7 @@ it('reuses a memo through rollback and refreshes it after the outer commit', fun
 });
 
 it('refreshes memoized values when reading the revision before an edit', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'initial memo']);
     expect($settings->string('name'))->toBe('initial memo');
     DB::table('settings')->where('key', 'name')->update(['value' => '"latest value"', 'revision' => 2]);
@@ -113,7 +113,7 @@ it('refreshes memoized values when reading the revision before an edit', functio
 });
 
 it('isolates groups by scope name, owner ID and group name', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $user = ScopeRef::of('user', '42');
     $otherUser = ScopeRef::of('user', '84');
     $tenant = ScopeRef::of('tenant', '42');
@@ -130,7 +130,7 @@ it('isolates groups by scope name, owner ID and group name', function (): void {
 });
 
 it('memoizes only ciphertext for secrets and clears encrypted values after commit', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['token' => 'synthetic plaintext']);
     $ciphertext = DB::table('settings')->where('key', 'token')->value('value');
     $memo = app(SettingsGroupMemo::class);
@@ -150,7 +150,7 @@ it('memoizes only ciphertext for secrets and clears encrypted values after commi
 });
 
 it('keeps invalid secret rows out of the memo', function (?string $encryption, string $value): void {
-    app(Settings::class)->set(['name' => 'public row before the invalid secret']);
+    app(SettingsContract::class)->set(['name' => 'public row before the invalid secret']);
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => $value, 'encryption' => $encryption,
     ]);
@@ -158,7 +158,7 @@ it('keeps invalid secret rows out of the memo', function (?string $encryption, s
     $memo = app(SettingsGroupMemo::class);
     $scope = ScopeRef::instance();
     expect($memo->rows($scope, 'app'))->not->toBe($memo->rows($scope, 'app'))
-        ->and(fn () => app(Settings::class)->secret('token'))->toThrow(UndecryptableSetting::class);
+        ->and(fn () => app(SettingsContract::class)->secret('token'))->toThrow(UndecryptableSettingException::class);
 })->with([
     'unmarked plaintext' => [null, '"synthetic plaintext"'],
     'mislabeled plaintext' => ['laravel-v1', '"synthetic plaintext"'],
@@ -174,12 +174,12 @@ it('keeps encrypted strings missing their encryption marker out of the memo', fu
     $memo = app(SettingsGroupMemo::class);
     $scope = ScopeRef::instance();
     expect($memo->rows($scope, 'app'))->not->toBe($memo->rows($scope, 'app'))
-        ->and(fn () => app(Settings::class)->secret('token'))->toThrow(UndecryptableSetting::class);
+        ->and(fn () => app(SettingsContract::class)->secret('token'))->toThrow(UndecryptableSettingException::class);
 });
 
 it('memoizes declared values once despite undeclared, misgrouped or mis-scoped rows', function (string $key): void {
     $scope = ScopeRef::of('user', '42');
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'kept'], $scope);
     DB::table('settings')->insert([
         'scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => $key, 'value' => '"synthetic ignored value"',

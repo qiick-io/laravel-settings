@@ -5,11 +5,11 @@ declare(strict_types=1);
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Erasure\SettingsEraser;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Qiick\Standards\Erasure\Support\ErasureFixture;
 use Qiick\Standards\Erasure\Support\ErasurePerson;
@@ -72,10 +72,10 @@ return new class implements ErasureFixture
                 Definition::json('profile')->scopes('user'),
                 Definition::string('token')->in('credentials')->scopes('user')->secret(),
             ]));
-            app()->tag('fleet-erasure-settings-schema', SettingsSchema::class);
+            app()->tag('fleet-erasure-settings-schema', SettingsSchemaContract::class);
         }
 
-        $settings = app(Settings::class);
+        $settings = app(SettingsContract::class);
         $scope = ScopeRef::of('user', $person->userId);
         // The person writes their own settings, so updated_by holds their public ID.
         auth()->guard()->setUser(new GenericUser(['id' => $person->userId, 'public_id' => $person->userPublicId]));

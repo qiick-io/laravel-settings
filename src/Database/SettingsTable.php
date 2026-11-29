@@ -15,6 +15,11 @@ use RuntimeException;
 /** @internal Uses the same primary connection and canonical scope column for every lookup. */
 final readonly class SettingsTable
 {
+    // The largest revision PostgreSQL's signed integer column can store, so every engine shares one limit.
+    // Line coverage never records a constant declaration, so Pest reports its mutants as uncovered; the
+    // archive and runtime tests pin the boundary.
+    public const int MAX_REVISION = 2147483647; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     public function __construct(private SettingsConfig $config) {}
 
     public function connection(): Connection
@@ -55,7 +60,7 @@ final readonly class SettingsTable
 
     public static function nextRevision(int $revision): int
     {
-        if ($revision >= 2147483647) {
+        if ($revision >= self::MAX_REVISION) {
             throw new OverflowException('The settings group revision reached its storage limit.');
         }
 
