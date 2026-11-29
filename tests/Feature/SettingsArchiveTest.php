@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
@@ -20,7 +21,7 @@ uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
-    app(ScopeRegistry::class)->register('project', isInstanceLike: true);
+    app(ScopeRegistry::class)->register('project', instanceLike: true);
     app()->instance('archive-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->default('fallback')->scopes('instance', 'user', 'project'),
         Definition::string('token')->secret(),
@@ -35,6 +36,30 @@ function settingsArchiveFile(mixed $document): string
     file_put_contents($file, is_string($document) ? $document : json_encode($document, JSON_THROW_ON_ERROR));
 
     return $file;
+}
+
+/** Flattens the strings a stack trace recorded as arguments, including inside arrays, stdClass rows and models. */
+function settingsTraceArguments(mixed $value, int $depth = 0): string
+{
+    if ($depth > 6) {
+        return '';
+    }
+
+    if (is_string($value)) {
+        return $value."\n";
+    }
+
+    if ($value instanceof Model) {
+        $value = $value->getAttributes();
+    } elseif ($value instanceof stdClass) {
+        $value = get_object_vars($value);
+    }
+
+    if (! is_array($value)) {
+        return '';
+    }
+
+    return implode('', array_map(fn (mixed $item): string => settingsTraceArguments($item, $depth + 1), $value));
 }
 
 /** @return array<string, mixed> */
@@ -257,6 +282,11 @@ it('names an unreadable archive file before trying to decode it', function (): v
     chmod($file, 0000);
 
     try {
+        if (is_readable($file)) {
+            // root, and some container filesystems, read a file whatever its mode.
+            $this->markTestSkipped('This process can read a file without read permission.');
+        }
+
         expect(fn () => app(SettingsArchive::class)->restore($file, true))
             ->toThrow(InvalidArgumentException::class, 'The settings archive file is unreadable.');
     } finally {
@@ -342,3 +372,33 @@ it('invalidates empty group snapshots for every imported scope after commit', fu
         unlink($file);
     }
 });
+
+it('keeps archive values out of validation exception traces even when PHP records arguments', function (string $failure): void {
+    $previousIgnoreArgs = ini_set('zend.exception_ignore_args', '0');
+    $ciphertext = encrypt('synthetic archive secret', false);
+    $rows = [
+        settingsArchiveRow(['value' => 'synthetic public value']),
+        settingsArchiveRow(['key' => 'token', 'value' => $ciphertext, 'encryption' => 'laravel-v1']),
+        match ($failure) {
+            'row shape' => 'not an object',
+            'transfer verification' => settingsArchiveRow(['key' => 'undeclared']),
+            'revision', 'malformed JSON' => settingsArchiveRow(['revision' => 0]),
+        },
+    ];
+    $document = ['version' => 1, 'settings' => $rows];
+    $file = settingsArchiveFile($failure === 'malformed JSON' ? json_encode($document, JSON_THROW_ON_ERROR).',' : $document);
+
+    try {
+        app(SettingsArchive::class)->restore($file, true);
+        $this->fail('The archive should not validate.');
+    } catch (InvalidArgumentException $exception) {
+        $trace = settingsTraceArguments($exception->getTrace()).$exception->getTraceAsString();
+
+        expect($trace)->not->toContain('synthetic public value')
+            ->and($trace)->not->toContain($ciphertext)
+            ->and($trace)->not->toContain('synthetic archive secret');
+    } finally {
+        ini_set('zend.exception_ignore_args', (string) $previousIgnoreArgs);
+        unlink($file);
+    }
+})->with(['row shape', 'transfer verification', 'revision', 'malformed JSON']);

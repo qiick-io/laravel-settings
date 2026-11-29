@@ -21,8 +21,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.
 - Moved commands to `Console\Commands` and made their names verb-first: `SettingsImportCommand` → `ImportSettingsCommand`, `SettingsExportCommand` → `ExportSettingsCommand`, `SettingsReencryptCommand` → `ReencryptSettingsCommand`, `SettingsVerifyCommand` → `VerifySettingsCommand`; `CheckSettingsCommand` kept its name and moved namespace.
 - Published configuration now uses literal defaults instead of calling package code; the two static default helpers remain deprecated for beta configs.
-- Renamed internal `SettingsConfig::boolean()` to `bool()`, `ScopeRegistry::register()`'s `instanceLike` argument to `isInstanceLike`, and `SettingsReader::group()`'s `withSecretFlags` argument to `shouldIncludeSecretFlags`.
+- Renamed internal `SettingsConfig::boolean()` to `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument to `shouldIncludeSecretFlags`.
 - Named storage limits and archive constants, split `SettingsArchive::restore()` into validation and write steps, and split the service provider's registration by feature. No behaviour changed.
+- `settings:import` reports malformed JSON as an invalid archive (`InvalidArgumentException`) instead of passing `json_decode()`'s `JsonException` on.
+
+### Security
+
+- Archive validation and import mark the decoded rows as sensitive parameters and no longer pass on the JSON decoder's exception, so a stack trace that records arguments (`zend.exception_ignore_args=0`) never carries archive values or ciphertext.
 
 ## [0.1.0-beta.2] - 2026-11-27
 

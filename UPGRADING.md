@@ -22,7 +22,7 @@ Class names and namespaces changed before 1.0; behaviour, configuration keys and
 | `Qiick\Settings\Console\SettingsVerifyCommand` | `Qiick\Settings\Console\Commands\VerifySettingsCommand` |
 | `Qiick\Settings\Console\CheckSettingsCommand` | `Qiick\Settings\Console\Commands\CheckSettingsCommand` |
 
-Published config files need no change: the shipped defaults are now plain literals, while `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` remain as deprecated helpers for beta configs that still call them. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()`, `ScopeRegistry::register()`'s `instanceLike` argument is now `isInstanceLike`, and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`.
+Published config files need no change: the shipped defaults are now plain literals, while `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` remain as deprecated helpers for beta configs that still call them. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`. `ScopeRegistry::register()` keeps its `instanceLike` argument name, so calls such as `register('project', instanceLike: true)` keep working; a development build that briefly renamed it to `isInstanceLike` is not supported.
 
 ## 0.1.0-beta.2 to the next release
 
