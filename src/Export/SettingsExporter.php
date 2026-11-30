@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Qiick\Settings\Export;
+
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Qiick\Settings\Cache\SettingsGroupMemo;
+use Qiick\Settings\Config\SettingsConfig;
+use Qiick\Settings\Database\SettingsTable;
+use Qiick\Settings\Erasure\OrganisationScopeUnsupportedException;
+use Qiick\Settings\Models\Setting;
+use RuntimeException;
+use SensitiveParameter;
+
+/**
+ * @api GDPR Art. 15 / 20 export of one person's data held by this package.
+ *
+ * The two stores are the store names of `ErasureReport`: the `settings` table and the
+ * in-process group memo (`cache:settings`). Both are `observed`, because this package
+ * cannot tell whether an application or the person supplied a value. Rows in the
+ * person's own user scope carry the full setting; rows they only authored in another
+ * scope carry just the natural key and the last-write time, because the value can
+ * belong to that scope's owner. Ciphertext never leaves the package: an own secret is
+ * disclosed as a row with a null value and `secret: true`.
+ */
+final readonly class SettingsExporter
+{
+    public function __construct(
+        private SettingsConfig $config,
+        private SettingsTable $table,
+        private SettingsGroupMemo $memo,
+    ) {}
+
+    /**
+     * Export the person's own scope and the rows they last wrote in other scopes.
+     *
+     * Own-scope rows are reported in full with the person's public UUID as their scope
+     * ID; another owner's rows are reduced to the natural key and `updated_at`, with a
+     * public scope ID where one exists and null for another user's internal scope ID.
+     * No lock is taken, no event is dispatched and neither the table nor the memo is
+     * changed. Unknown public IDs are validated but unused: this package identifies
+     * settings by their natural key, not by a public UUID per row.
+     *
+     * @param  list<string>  $publicIds
+     * @return array{
+     *     settings: array{basis: 'observed', rows: list<array<string, scalar|null>>},
+     *     'cache:settings': array{basis: 'observed', rows: list<array<string, scalar|null>>},
+     * }
+     *
+     * @throws InvalidArgumentException when a public ID is not a UUID
+     * @throws OrganisationScopeUnsupportedException for an organisation-scoped request
+     */
+    public function export(
+        #[SensitiveParameter] string $userId,
+        #[SensitiveParameter] string $userPublicId,
+        #[SensitiveParameter] array $publicIds = [],
+        #[SensitiveParameter] ?string $organisationId = null,
+    ): array {
+        $this->validate($userPublicId, $publicIds);
+
+        if ($organisationId !== null) {
+            throw new OrganisationScopeUnsupportedException('Settings export does not support an organisation scope.');
+        }
+
+        $publicId = strtolower($userPublicId);
+        $scopeColumn = $this->config->scopeIdColumn();
+
+        try {
+            $rows = $this->table->connection()->table(Setting::TABLE)
+                ->select('scope', $scopeColumn, 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
+                ->where(static function (Builder $query) use ($scopeColumn, $userId, $publicId): void {
+                    $query->where('scope', 'user')->where($scopeColumn, $userId)
+                        ->orWhere('updated_by', $publicId);
+                })
+                ->orderBy('scope')
+                ->orderBy('group')
+                ->orderBy('key')
+                ->get();
+        } catch (QueryException) {
+            // A database exception can include the subject's identifier in its query bindings.
+            throw new RuntimeException('Could not export user settings.');
+        }
+
+        $settingsRows = [];
+
+        foreach ($rows as $row) {
+            $isOwnScope = $row->scope === 'user'
+                && is_string($row->{$scopeColumn})
+                && $row->{$scopeColumn} === $userId;
+
+            if (! $isOwnScope) {
+                // Value and metadata can belong to the other owner; erasure only clears
+                // this person's authorship reference, so export the same thin reference.
+                $settingsRows[] = [
+                    'scope' => $this->scalar($row->scope),
+                    'scope_id' => $this->publicScopeId($row->scope, $row->{$scopeColumn}),
+                    'group' => $this->scalar($row->group),
+                    'key' => $this->scalar($row->key),
+                    'updated_at' => $this->scalar($row->updated_at),
+                ];
+
+                continue;
+            }
+
+            $isSecret = $row->encryption !== null;
+
+            $settingsRows[] = [
+                'scope' => $this->scalar($row->scope),
+                // The stored user scope ID is internal; the public UUID identifies the owner.
+                'scope_id' => $publicId,
+                'group' => $this->scalar($row->group),
+                'key' => $this->scalar($row->key),
+                // Art. 15 discloses that the person has a secret, never its ciphertext.
+                'secret' => $isSecret,
+                'value' => $isSecret ? null : $this->scalar($row->value),
+                'metadata' => $this->scalar($row->metadata),
+                'revision' => $this->scalar($row->revision),
+                'created_at' => $this->scalar($row->created_at),
+                'updated_at' => $this->scalar($row->updated_at),
+                // An authorship reference to another person is not this person's data.
+                'updated_by' => is_string($row->updated_by)
+                    && strcasecmp($row->updated_by, $publicId) === 0
+                        ? $publicId
+                        : null,
+            ];
+        }
+
+        return [
+            'settings' => ['basis' => 'observed', 'rows' => $settingsRows],
+            'cache:settings' => ['basis' => 'observed', 'rows' => $this->memo->exportScope('user', $userId)],
+        ];
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $publicIds
+     */
+    private function validate(
+        #[SensitiveParameter] string $userPublicId,
+        #[SensitiveParameter] array $publicIds,
+    ): void {
+        if (! Str::isUuid($userPublicId)) {
+            throw new InvalidArgumentException('The public ID must be a UUID.');
+        }
+
+        foreach ($publicIds as $publicId) {
+            if (! is_string($publicId) || ! Str::isUuid($publicId)) {
+                throw new InvalidArgumentException('Every public ID must be a UUID.');
+            }
+        }
+    }
+
+    /**
+     * Only instance-like and organisation scopes have public scope IDs. User keys and
+     * custom scope identifiers can be internal, so the package must not disclose them.
+     */
+    private function publicScopeId(mixed $scope, mixed $scopeId): ?string
+    {
+        // The scope ID is a string column on every engine, so a non-string value cannot
+        // reach this guard through the public API; it only narrows the type for PHPStan.
+        if (! is_string($scopeId)) {
+            return null; // @pest-mutate-ignore: RemoveEarlyReturn
+        }
+
+        if ($scopeId === '') {
+            return '';
+        }
+
+        if ($scope === 'organisation' && Str::isUuid($scopeId)) {
+            return strtolower($scopeId);
+        }
+
+        return null;
+    }
+
+    private function scalar(mixed $value): string|int|float|bool|null
+    {
+        return is_scalar($value) ? $value : null;
+    }
+}

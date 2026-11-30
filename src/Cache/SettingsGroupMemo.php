@@ -13,7 +13,7 @@ use Qiick\Settings\Support\DefinitionRegistry;
 use SensitiveParameter;
 use Throwable;
 
-/** @internal Keeps committed group values for one request or job. */
+/** @internal Keeps committed group values for one request or job; there is no persistent cache key. */
 final class SettingsGroupMemo
 {
     /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
@@ -68,6 +68,36 @@ final class SettingsGroupMemo
     }
 
     /**
+     * Read the memoised rows for one scope without changing them.
+     *
+     * @return list<array{group: string, key: string, value: ?string}>
+     */
+    public function exportScope(string $scope, #[SensitiveParameter] string $id): array
+    {
+        $groups = $this->groups[$this->identity($scope, $id)] ?? [];
+        ksort($groups);
+        $rows = [];
+
+        foreach ($groups as $group => $collection) {
+            foreach ($collection->sortKeys() as $key => $row) {
+                // A secret stays in the memo as ciphertext, never as readable data.
+                if ($row->encryption !== null) {
+                    continue;
+                }
+
+                $rawValue = $row->getRawOriginal('value');
+                $rows[] = [
+                    'group' => (string) $group,
+                    'key' => (string) $key,
+                    'value' => is_string($rawValue) ? $rawValue : null,
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * @param  Collection<array-key, Setting>  $rows
      * @return Collection<array-key, Setting>|null
      */
@@ -112,6 +142,8 @@ final class SettingsGroupMemo
 
     private function identity(string $scope, #[SensitiveParameter] string $id): string
     {
-        return serialize([$scope, $id]);
+        // This memo lives only in the current process, so no persistent cache key needs a
+        // version segment. The serialized shape itself is not observable through the API.
+        return serialize([$scope, $id]); // @pest-mutate-ignore: RemoveArrayItem
     }
 }

@@ -23,25 +23,9 @@ final readonly class SettingsConfig
 
     public function __construct(private Repository $config) {}
 
-    /**
-     * @deprecated Published config files should use the literal default. Kept for beta configs that still call it.
-     */
-    public static function defaultMigrationLoading(): bool
-    {
-        return self::DEFAULT_MIGRATION_LOADING;
-    }
-
     public function shouldLoadMigrations(): bool
     {
         return $this->bool('settings.migrations.load', self::DEFAULT_MIGRATION_LOADING);
-    }
-
-    /**
-     * @deprecated Published config files should use the literal default. Kept for beta configs that still call it.
-     */
-    public static function defaultStrictEncryption(): bool
-    {
-        return self::DEFAULT_STRICT_ENCRYPTION;
     }
 
     public function shouldUseStrictEncryption(): bool

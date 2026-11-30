@@ -3,20 +3,33 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/** Creates the settings store with a unique, non-null natural key. */
+/**
+ * Creates the settings store with a unique, non-null natural key.
+ *
+ * MySQL and MariaDB use NO PAD binary collations: `utf8mb4_bin` is PAD SPACE,
+ * so `'key'` and `'key '` would be equal there but not on PostgreSQL or SQLite.
+ * Date columns are `dateTime`, never MySQL `TIMESTAMP`, so they survive 2038
+ * and carry no database time-zone default; writers supply UTC explicitly.
+ */
 return new class extends Migration
 {
     public function up(): void
     {
-        $driver = Schema::getConnection()->getDriverName();
+        $connection = Schema::getConnection();
+        $caseExactCollation = match (true) {
+            // isMaria() reads the server, so it also works behind the mysql driver.
+            $connection instanceof MySqlConnection => $connection->isMaria() ? 'utf8mb4_nopad_bin' : 'utf8mb4_0900_bin',
+            default => null,
+        };
 
-        Schema::create('settings', function (Blueprint $table) use ($driver): void {
-            if (in_array($driver, ['mysql', 'mariadb'], true)) {
+        Schema::create('settings', function (Blueprint $table) use ($caseExactCollation): void {
+            if ($caseExactCollation !== null) {
                 $table->charset('utf8mb4');
-                $table->collation('utf8mb4_bin');
+                $table->collation($caseExactCollation);
             }
 
             $table->id();
@@ -30,7 +43,8 @@ return new class extends Migration
             $table->json('metadata')->nullable();
             // The user key of the last authenticated writer; no foreign key, because the package does not own the users table.
             $table->string('updated_by', 36)->nullable();
-            $table->timestamps();
+            $table->dateTime('created_at')->nullable();
+            $table->dateTime('updated_at')->nullable();
 
             $table->unique(['scope', 'scope_id', 'group', 'key'], 'settings_scope_unique');
             $table->index('updated_by', 'settings_updated_by_index');

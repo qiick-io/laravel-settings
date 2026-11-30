@@ -7,20 +7,24 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Upgrade notes
 
 - Public class names, namespaces and command class names changed before 1.0; update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-in-the-next-release). No aliases ship and Artisan signatures are unchanged.
-- `create_settings_table` gains a nullable `updated_by` column: recreate the database or add it with a product migration; see [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release).
+- `create_settings_table` gains a nullable `updated_by` column, NO PAD binary collations on MySQL and MariaDB, and `dateTime` instead of `TIMESTAMP` date columns. Recreate the database before 1.0; do not add product migrations for changes to a create migration. See [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release).
+- Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
 
 ### Added
 
 - `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
 - `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
 - `settings:check` fails when the `settings` table lacks `updated_by`.
+- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets with a null value and `secret: true`, and is covered by the X1–X11 conformance checks.
 
 ### Changed
 
 - Renamed exceptions with a role suffix: `StaleSetting` → `StaleSettingException`, `UndecryptableSetting` → `UndecryptableSettingException`, `SettingTypeMismatch` → `SettingTypeMismatchException`.
 - Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.
 - Moved commands to `Console\Commands` and made their names verb-first: `SettingsImportCommand` → `ImportSettingsCommand`, `SettingsExportCommand` → `ExportSettingsCommand`, `SettingsReencryptCommand` → `ReencryptSettingsCommand`, `SettingsVerifyCommand` → `VerifySettingsCommand`; `CheckSettingsCommand` kept its name and moved namespace.
-- Published configuration now uses literal defaults instead of calling package code; the two static default helpers remain deprecated for beta configs.
+- Published configuration now uses literal defaults instead of calling package code; the two static default helpers are removed before the RC, so no deprecated aliases ship.
+- MySQL and MariaDB use NO PAD binary collations (`utf8mb4_0900_bin` / `utf8mb4_nopad_bin`) for the natural key, so trailing spaces are part of its identity on every engine. All date columns are `dateTime` with values written from PHP in UTC and no database default.
+- The in-process memo has no persistent cache keys, so its identities need no version segment. `docs/public-api.md` now states that adding a method to an application-implemented contract is a breaking change, and `docs/reference-schema.md` records why no `schema_version` column is added before 1.0.
 - Renamed internal `SettingsConfig::boolean()` to `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument to `shouldIncludeSecretFlags`.
 - Named storage limits and archive constants, split `SettingsArchive::restore()` into validation and write steps, and split the service provider's registration by feature. No behaviour changed.
 - `settings:import` reports malformed JSON as an invalid archive (`InvalidArgumentException`) instead of passing `json_decode()`'s `JsonException` on.
