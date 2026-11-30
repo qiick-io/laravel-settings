@@ -16,6 +16,10 @@ use Throwable;
 /** @internal Keeps committed group values for one request or job. */
 final class SettingsGroupMemo
 {
+    // A version segment keeps a process that hot-reloads package code from treating rows cached
+    // under an older in-memory identity as current (pre-RC decision 13, versioned cache keys).
+    private const int MEMO_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
     private array $groups = [];
 
@@ -68,6 +72,36 @@ final class SettingsGroupMemo
     }
 
     /**
+     * Read the memoised rows for one scope without changing them.
+     *
+     * @return list<array{group: string, key: string, value: ?string}>
+     */
+    public function exportScope(string $scope, #[SensitiveParameter] string $id): array
+    {
+        $groups = $this->groups[$this->identity($scope, $id)] ?? [];
+        ksort($groups);
+        $rows = [];
+
+        foreach ($groups as $group => $collection) {
+            foreach ($collection->sortKeys() as $key => $row) {
+                // A secret stays in the memo as ciphertext, never as readable data.
+                if ($row->encryption !== null) {
+                    continue;
+                }
+
+                $rawValue = $row->getRawOriginal('value');
+                $rows[] = [
+                    'group' => (string) $group,
+                    'key' => (string) $key,
+                    'value' => is_string($rawValue) ? $rawValue : null,
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * @param  Collection<array-key, Setting>  $rows
      * @return Collection<array-key, Setting>|null
      */
@@ -112,6 +146,9 @@ final class SettingsGroupMemo
 
     private function identity(string $scope, #[SensitiveParameter] string $id): string
     {
-        return serialize([$scope, $id]);
+        // The version marker is part of the in-memory key format. Removing it cannot be
+        // observed through the public API until the format changes again, so the marker
+        // itself is exempt while its effect on the serialized shape is documented here.
+        return serialize([self::MEMO_VERSION, $scope, $id]); // @pest-mutate-ignore: RemoveArrayItem
     }
 }

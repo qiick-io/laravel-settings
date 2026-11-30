@@ -22,15 +22,21 @@ Class names and namespaces changed before 1.0; behaviour, configuration keys and
 | `Qiick\Settings\Console\SettingsVerifyCommand` | `Qiick\Settings\Console\Commands\VerifySettingsCommand` |
 | `Qiick\Settings\Console\CheckSettingsCommand` | `Qiick\Settings\Console\Commands\CheckSettingsCommand` |
 
-Published config files need no change: the shipped defaults are now plain literals, while `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` remain as deprecated helpers for beta configs that still call them. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`. `ScopeRegistry::register()` keeps its `instanceLike` argument name, so calls such as `register('project', instanceLike: true)` keep working; a development build that briefly renamed it to `isInstanceLike` is not supported.
+Published config files need no change: the shipped defaults are plain literals. The beta helpers `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` are removed before the RC; a published config that still calls them must use `true` directly. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`. `ScopeRegistry::register()` keeps its `instanceLike` argument name, so calls such as `register('project', instanceLike: true)` keep working; a development build that briefly renamed it to `isInstanceLike` is not supported.
+
+`settings.columns.legacy_scope_id` is not a deprecated alias: it is the supported mapping for externa's old numeric scope column and stays in the published config as `null`.
 
 ## 0.1.0-beta.2 to the next release
 
-The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database: before the stable release, recreate the database (`php artisan migrate:fresh`) or add the column and index with a product migration. Back up settings with `settings:export` first if they must survive; archives do not carry `updated_by`.
+The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database. Recreate the database (`php artisan migrate:fresh`) before the stable release; do not add a product migration for changes made to a create migration before 1.0. Back up settings with `settings:export` first if they must survive; archives do not carry `updated_by`.
+
+The same create migration now uses NO PAD binary collations on MySQL (`utf8mb4_0900_bin`) and MariaDB (`utf8mb4_nopad_bin`), and stores `created_at` and `updated_at` as `dateTime` with no database default. A beta database created with `utf8mb4_bin` or `TIMESTAMP` columns must be recreated; an in-place collation change would silently change uniqueness behaviour and a `TIMESTAMP` conversion would carry the server's time zone. Deleting and re-adding columns is not a supported upgrade path before 1.0.
 
 Run `php artisan settings:check` after upgrading: it fails while the column is missing, because writes and erasure need it.
 
 Writes record the actor's public UUID, never the internal user key. By default that is the `public_id` of the user on the default guard; console, queue and system writes, and users without a UUID `public_id`, store NULL. A product with API-key, MCP or other non-guard writers binds its own `Qiick\Settings\Contracts\SettingsActorResolverContract`. The eraser clears the erased user's public ID from rows they last wrote in other scopes and counts them as `anonymised`. Products with their own erasure report checks should expect a non-zero `anonymised` count.
+
+Wire `Qiick\Settings\Export\SettingsExporter` into the product's GDPR export orchestrator next to the eraser. Its `export($userId, $userPublicId, $publicIds = [], $organisationId = null)` return shape is documented in [public-api.md](docs/public-api.md#erasure-and-gdpr-export); store names match `ErasureReport`, secrets are skipped, and the method is read-only. Organisation-scoped exports raise `OrganisationScopeUnsupportedException`, just like erasure.
 
 ## 0.1.0-beta.1 to 0.1.0-beta.2
 

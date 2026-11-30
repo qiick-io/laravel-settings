@@ -7,6 +7,9 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Standards\Conformance\Support\SchemaInspector;
+
+require_once __DIR__.'/../Conformance/Support/SchemaInspector.php';
 
 uses(DatabaseMigrations::class);
 
@@ -74,6 +77,44 @@ it('distinguishes every case-sensitive part of the natural key', function (): vo
 
     expect(DB::table('settings')->count())->toBe(5);
 });
+
+it('treats trailing spaces as part of every natural-key column on every engine', function (): void {
+    $setting = ['scope' => 'user', 'scope_id' => 'example', 'group' => 'app', 'key' => 'enabled'];
+
+    DB::table('settings')->insert([
+        $setting,
+        array_replace($setting, ['scope' => 'user ']),
+        array_replace($setting, ['scope_id' => 'example ']),
+        array_replace($setting, ['group' => 'app ']),
+        array_replace($setting, ['key' => 'enabled ']),
+    ]);
+
+    expect(DB::table('settings')->count())->toBe(5)
+        ->and(DB::table('settings')->where('key', 'enabled')->count())->toBe(4)
+        ->and(DB::table('settings')->where('key', 'enabled ')->count())->toBe(1);
+})->group('engines');
+
+it('uses dateTime with no database default for every date column on every engine', function (): void {
+    $schema = new SchemaInspector;
+    $dateColumns = [];
+
+    foreach (Schema::getTableListing() as $table) {
+        foreach (Schema::getColumns($table) as $column) {
+            $name = (string) ($column['name'] ?? '');
+
+            if (! str_ends_with($name, '_at')) {
+                continue;
+            }
+
+            $dateColumns[] = "{$table}.{$name}";
+
+            expect($schema->isDateTimeNotTimestamp($table, $name))->toBeTrue("{$table}.{$name} must be a dateTime, not MySQL TIMESTAMP.")
+                ->and($column['default'] ?? null)->toBeNull("{$table}.{$name} must be written from PHP in UTC, not by a database default.");
+        }
+    }
+
+    expect($dateColumns)->not->toBeEmpty();
+})->group('engines');
 
 it('rolls back and recreates the package table through Artisan', function (): void {
     $this->artisan('migrate:rollback')->assertSuccessful();
