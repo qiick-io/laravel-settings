@@ -101,7 +101,7 @@ jobs:
         run: composer install --no-interaction --prefer-dist && composer lint
 
   php-quality:
-    uses: qiick-io/app-ui/.github/workflows/php-quality.yml@f50f81fb01f0a68dc06ddeaea87792ef4bce8c88 # develop after v0.13.0
+    uses: qiick-io/app-ui/.github/workflows/php-quality.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # develop after v0.13.0
     with:
       php-version: '8.5'
       build-command: ''
