@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   package-matrix:
-    uses: qiick-io/app-ui/.github/workflows/package-matrix.yml@f50f81fb01f0a68dc06ddeaea87792ef4bce8c88 # develop, PR matrix (#233)
+    uses: qiick-io/app-ui/.github/workflows/package-matrix.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # develop, PR matrix (#233)
     with:
       app-ui-ref: f50f81fb01f0a68dc06ddeaea87792ef4bce8c88
 
