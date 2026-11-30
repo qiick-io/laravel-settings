@@ -53,14 +53,36 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
     "rows": [
       {
         "scope": "user",
+        "scope_id": "e8c6c069-4527-41da-9483-c65bbdad5d6b",
         "group": "app",
         "key": "profile",
+        "secret": false,
         "value": "{\"theme\":\"dark\"}",
         "metadata": "{\"source\":\"settings-ui\"}",
         "revision": 3,
         "created_at": "2026-11-30 09:00:00",
         "updated_at": "2026-11-30 09:00:00",
         "updated_by": "e8c6c069-4527-41da-9483-c65bbdad5d6b"
+      },
+      {
+        "scope": "user",
+        "scope_id": "e8c6c069-4527-41da-9483-c65bbdad5d6b",
+        "group": "credentials",
+        "key": "token",
+        "secret": true,
+        "value": null,
+        "metadata": null,
+        "revision": 2,
+        "created_at": "2026-11-30 09:00:00",
+        "updated_at": "2026-11-30 09:00:00",
+        "updated_by": "e8c6c069-4527-41da-9483-c65bbdad5d6b"
+      },
+      {
+        "scope": "instance",
+        "scope_id": "",
+        "group": "app",
+        "key": "maintenance_message",
+        "updated_at": "2026-11-30 09:00:00"
       }
     ]
   },
@@ -73,7 +95,7 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 }
 ```
 
-Both stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. `value` and `metadata` are JSON-encoded strings; timestamps are the UTC values stored by the writer. Internal row IDs and scope IDs are omitted, secrets are skipped instead of exported as ciphertext, and an `updated_by` reference to another person is emitted as null. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID raises `OrganisationScopeUnsupportedException`, and an invalid public UUID raises `InvalidArgumentException`. The `cache:settings` store contains only the rows currently memoised in the process; a fresh process has an empty list. Memo identities carry a version segment so a hot-reloaded process never reuses rows keyed by an older format.
+Both stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. Rows in the person's own `user` scope are exported in full with `scope_id` set to the person's public UUID. Rows the person only authored in another scope carry only `scope`, `scope_id`, `group`, `key` and `updated_at`: their value and metadata can belong to the other owner, so they are omitted just as erasure leaves the row and only clears the authorship reference. `scope_id` is the empty string for instance-like scopes and a lowercased UUID for organisation scopes; user keys and custom scope identifiers can be internal and are emitted as null. A secret in the person's own scope is disclosed with `secret: true`, `value: null` and no ciphertext, so Art. 15 can see that it exists. An `updated_by` reference to another person on an own-scope row is emitted as null. `value` and `metadata` are JSON-encoded strings on non-secret rows; timestamps are the UTC values stored by the writer. Internal row IDs are never exported. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID raises `OrganisationScopeUnsupportedException`, and an invalid public UUID raises `InvalidArgumentException`. The `cache:settings` store contains only the rows currently memoised in the process; a fresh process has an empty list. There are no persistent cache keys: memo identities are process-local, so no version segment is needed.
 
 `SettingsUpdatedEvent` carries only the scope, group and key names of a write, never an internal row ID. Together with the export and erasure payloads, every identifier crossing a product boundary is a public UUID.
 

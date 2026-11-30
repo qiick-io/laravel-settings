@@ -21,9 +21,11 @@ use SensitiveParameter;
  *
  * The two stores are the store names of `ErasureReport`: the `settings` table and the
  * in-process group memo (`cache:settings`). Both are `observed`, because this package
- * cannot tell whether an application or the person supplied a value. Rows carry the
- * scope, group, key, JSON-encoded value and metadata, the revision and UTC timestamps;
- * internal row identifiers, scope identifiers and ciphertext are never exported.
+ * cannot tell whether an application or the person supplied a value. Rows in the
+ * person's own user scope carry the full setting; rows they only authored in another
+ * scope carry just the natural key and the last-write time, because the value can
+ * belong to that scope's owner. Ciphertext never leaves the package: an own secret is
+ * disclosed as a row with a null value and `secret: true`.
  */
 final readonly class SettingsExporter
 {
@@ -36,6 +38,9 @@ final readonly class SettingsExporter
     /**
      * Export the person's own scope and the rows they last wrote in other scopes.
      *
+     * Own-scope rows are reported in full with the person's public UUID as their scope
+     * ID; another owner's rows are reduced to the natural key and `updated_at`, with a
+     * public scope ID where one exists and null for another user's internal scope ID.
      * No lock is taken, no event is dispatched and neither the table nor the memo is
      * changed. Unknown public IDs are validated but unused: this package identifies
      * settings by their natural key, not by a public UUID per row.
@@ -66,7 +71,7 @@ final readonly class SettingsExporter
 
         try {
             $rows = $this->table->connection()->table(Setting::TABLE)
-                ->select('scope', 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
+                ->select('scope', $scopeColumn, 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
                 ->where(static function (Builder $query) use ($scopeColumn, $userId, $publicId): void {
                     $query->where('scope', 'user')->where($scopeColumn, $userId)
                         ->orWhere('updated_by', $publicId);
@@ -83,17 +88,35 @@ final readonly class SettingsExporter
         $settingsRows = [];
 
         foreach ($rows as $row) {
-            // A non-null encryption marker means ciphertext; the person may read the
-            // plaintext elsewhere, but this export never carries a secret.
-            if ($row->encryption !== null) {
+            $isOwnScope = $row->scope === 'user'
+                && is_string($row->{$scopeColumn})
+                && $row->{$scopeColumn} === $userId;
+
+            if (! $isOwnScope) {
+                // Value and metadata can belong to the other owner; erasure only clears
+                // this person's authorship reference, so export the same thin reference.
+                $settingsRows[] = [
+                    'scope' => $this->scalar($row->scope),
+                    'scope_id' => $this->publicScopeId($row->scope, $row->{$scopeColumn}),
+                    'group' => $this->scalar($row->group),
+                    'key' => $this->scalar($row->key),
+                    'updated_at' => $this->scalar($row->updated_at),
+                ];
+
                 continue;
             }
 
+            $isSecret = $row->encryption !== null;
+
             $settingsRows[] = [
                 'scope' => $this->scalar($row->scope),
+                // The stored user scope ID is internal; the public UUID identifies the owner.
+                'scope_id' => $publicId,
                 'group' => $this->scalar($row->group),
                 'key' => $this->scalar($row->key),
-                'value' => $this->scalar($row->value),
+                // Art. 15 discloses that the person has a secret, never its ciphertext.
+                'secret' => $isSecret,
+                'value' => $isSecret ? null : $this->scalar($row->value),
                 'metadata' => $this->scalar($row->metadata),
                 'revision' => $this->scalar($row->revision),
                 'created_at' => $this->scalar($row->created_at),
@@ -128,6 +151,29 @@ final readonly class SettingsExporter
                 throw new InvalidArgumentException('Every public ID must be a UUID.');
             }
         }
+    }
+
+    /**
+     * Only instance-like and organisation scopes have public scope IDs. User keys and
+     * custom scope identifiers can be internal, so the package must not disclose them.
+     */
+    private function publicScopeId(mixed $scope, mixed $scopeId): ?string
+    {
+        // The scope ID is a string column on every engine, so a non-string value cannot
+        // reach this guard through the public API; it only narrows the type for PHPStan.
+        if (! is_string($scopeId)) {
+            return null; // @pest-mutate-ignore: RemoveEarlyReturn
+        }
+
+        if ($scopeId === '') {
+            return '';
+        }
+
+        if ($scope === 'organisation' && Str::isUuid($scopeId)) {
+            return strtolower($scopeId);
+        }
+
+        return null;
     }
 
     private function scalar(mixed $value): string|int|float|bool|null

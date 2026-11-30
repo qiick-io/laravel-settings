@@ -13,13 +13,9 @@ use Qiick\Settings\Support\DefinitionRegistry;
 use SensitiveParameter;
 use Throwable;
 
-/** @internal Keeps committed group values for one request or job. */
+/** @internal Keeps committed group values for one request or job; there is no persistent cache key. */
 final class SettingsGroupMemo
 {
-    // A version segment keeps a process that hot-reloads package code from treating rows cached
-    // under an older in-memory identity as current (pre-RC decision 13, versioned cache keys).
-    private const int MEMO_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
-
     /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
     private array $groups = [];
 
@@ -146,9 +142,8 @@ final class SettingsGroupMemo
 
     private function identity(string $scope, #[SensitiveParameter] string $id): string
     {
-        // The version marker is part of the in-memory key format. Removing it cannot be
-        // observed through the public API until the format changes again, so the marker
-        // itself is exempt while its effect on the serialized shape is documented here.
-        return serialize([self::MEMO_VERSION, $scope, $id]); // @pest-mutate-ignore: RemoveArrayItem
+        // This memo lives only in the current process, so no persistent cache key needs a
+        // version segment. The serialized shape itself is not observable through the API.
+        return serialize([$scope, $id]); // @pest-mutate-ignore: RemoveArrayItem
     }
 }

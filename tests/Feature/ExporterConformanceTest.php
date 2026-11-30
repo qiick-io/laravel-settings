@@ -88,38 +88,44 @@ it('X1: exports exactly the stores the eraser covers', function (): void {
         ->and($export['cache:settings']['basis'])->toBe('observed');
 });
 
-it('X2: exports the person\'s own rows without internal identifiers or secrets', function (): void {
+it('X2: exports the person\'s own rows with a public scope ID and no internal IDs', function (): void {
     seedExporterSettings();
 
     $rows = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['settings']['rows'];
     $profile = collect($rows)->firstWhere('key', 'profile');
 
-    expect($rows)->toHaveCount(1)
+    expect($rows)->toHaveCount(2)
         ->and($profile)->not->toBeNull()
         ->and($profile['scope'])->toBe('user')
+        ->and($profile['scope_id'])->toBe(exporterPublicId())
         ->and($profile['group'])->toBe('app')
+        ->and($profile['secret'])->toBeFalse()
         ->and(json_decode((string) $profile['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada']])
         ->and(json_decode((string) $profile['metadata'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => exporterPublicId()])
         ->and($profile['revision'])->toBe(1)
         ->and($profile['created_at'])->toBeString()
         ->and($profile['updated_at'])->toBeString()
         ->and($profile['updated_by'])->toBe(exporterPublicId())
-        ->and($profile)->not->toHaveKey('id')
-        ->and($profile)->not->toHaveKey('scope_id');
+        ->and($profile)->not->toHaveKey('id');
 });
 
-it('X3: includes rows the person authored elsewhere but no third party\'s rows', function (): void {
+it('X3: reduces rows the person authored elsewhere without exporting their values', function (): void {
     seedExporterSettings();
     $timestamp = '2026-11-30 00:00:00';
     DB::table('settings')->insert([
         [
             'scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'authored_by_subject',
-            'value' => '"subject"', 'revision' => 1, 'updated_by' => exporterPublicId(),
-            'created_at' => $timestamp, 'updated_at' => $timestamp,
+            'value' => '"subject"', 'metadata' => '{"owner":"instance"}', 'revision' => 7,
+            'updated_by' => exporterPublicId(), 'created_at' => $timestamp, 'updated_at' => $timestamp,
         ],
         [
             'scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'authored_by_other',
-            'value' => '"other"', 'revision' => 1, 'updated_by' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+            'value' => '"other"', 'metadata' => null, 'revision' => 1, 'updated_by' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+            'created_at' => $timestamp, 'updated_at' => $timestamp,
+        ],
+        [
+            'scope' => 'organisation', 'scope_id' => 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE', 'group' => 'app', 'key' => 'authored_by_subject_org',
+            'value' => '"organisation"', 'metadata' => null, 'revision' => 2, 'updated_by' => exporterPublicId(),
             'created_at' => $timestamp, 'updated_at' => $timestamp,
         ],
     ]);
@@ -127,11 +133,24 @@ it('X3: includes rows the person authored elsewhere but no third party\'s rows',
     $rows = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['settings']['rows'];
     $keys = array_column($rows, 'key');
     $authored = collect($rows)->firstWhere('key', 'authored_by_subject');
+    $organisationAuthored = collect($rows)->firstWhere('key', 'authored_by_subject_org');
 
-    expect($keys)->toContain('profile', 'authored_by_subject')
-        ->and($keys)->not->toContain('authored_by_other', 'token')
-        ->and($authored['scope'])->toBe('instance')
-        ->and($authored['updated_by'])->toBe(exporterPublicId());
+    expect($keys)->toContain('profile', 'token', 'authored_by_subject', 'authored_by_subject_org')
+        ->and($keys)->not->toContain('authored_by_other')
+        ->and($authored)->toBe([
+            'scope' => 'instance',
+            'scope_id' => '',
+            'group' => 'app',
+            'key' => 'authored_by_subject',
+            'updated_at' => $timestamp,
+        ])
+        ->and($organisationAuthored)->toBe([
+            'scope' => 'organisation',
+            'scope_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+            'group' => 'app',
+            'key' => 'authored_by_subject_org',
+            'updated_at' => $timestamp,
+        ]);
 });
 
 it('X4: reads the memo and changes neither the table nor the memo', function (): void {
@@ -228,11 +247,12 @@ it('X8: normalises an uppercase public UUID before matching authors', function (
 
     $rows = app(SettingsExporter::class)->export(exporterUserId(), strtoupper(exporterPublicId()))['settings']['rows'];
 
-    expect($rows)->toHaveCount(1)
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0]['scope_id'])->toBe(exporterPublicId())
         ->and($rows[0]['updated_by'])->toBe(exporterPublicId());
 });
 
-it('X9: skips secrets before later rows and never emits another person\'s authorship', function (): void {
+it('X9: discloses own secrets without ciphertext and never emits another person\'s authorship', function (): void {
     $scope = ScopeRef::of('user', exporterUserId());
     $otherPublicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     $timestamp = '2026-11-30 00:00:00';
@@ -255,14 +275,18 @@ it('X9: skips secrets before later rows and never emits another person\'s author
         'created_at' => $timestamp, 'updated_at' => $timestamp,
     ]);
 
-    $rows = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['settings']['rows'];
-    $keys = array_column($rows, 'key');
+    $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
+    $rows = $export['settings']['rows'];
+    $token = collect($rows)->firstWhere('key', 'token');
     $otherAuthor = collect($rows)->firstWhere('key', 'other_author');
 
-    expect($keys)->toContain('profile', 'other_author')
-        ->and($keys)->not->toContain('aaa_secret', 'token')
-        ->and($otherAuthor)->not->toBeNull()
-        ->and($otherAuthor['updated_by'])->toBeNull();
+    expect(array_column($rows, 'key'))->toBe(['aaa_secret', 'other_author', 'profile', 'token'])
+        ->and($token['secret'])->toBeTrue()
+        ->and($token['value'])->toBeNull()
+        ->and($token['metadata'])->toBeString()
+        ->and($token)->not->toHaveKey('encryption')
+        ->and($otherAuthor['updated_by'])->toBeNull()
+        ->and($otherAuthor['scope_id'])->toBe(exporterPublicId());
 });
 
 it('X10: accepts other validated public IDs without exporting another person\'s scope', function (): void {
@@ -280,5 +304,64 @@ it('X10: accepts other validated public IDs without exporting another person\'s 
         [exporterPublicId(), 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'],
     )['settings']['rows'];
 
-    expect(array_column($rows, 'key'))->toBe(['profile']);
+    expect(array_column($rows, 'key'))->toBe(['profile', 'token']);
+});
+
+it('X11: reduces rows authored by the person outside their own scope to public fields', function (): void {
+    seedExporterSettings();
+    $timestamp = '2026-11-30 00:00:00';
+    $customScopeId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+
+    DB::table('settings')->insert([
+        [
+            'scope' => 'user', 'scope_id' => 'another-user', 'group' => 'app', 'key' => 'private_setting',
+            'value' => '"third-party-secret"', 'metadata' => '{"owner":"another-user"}', 'revision' => 9,
+            'updated_by' => exporterPublicId(), 'created_at' => $timestamp, 'updated_at' => $timestamp,
+        ],
+        [
+            'scope' => 'team', 'scope_id' => $customScopeId, 'group' => 'app', 'key' => 'custom_scope_setting',
+            'value' => '"custom-secret"', 'metadata' => null, 'revision' => 4,
+            'updated_by' => exporterPublicId(), 'created_at' => $timestamp, 'updated_at' => $timestamp,
+        ],
+        [
+            'scope' => 'team', 'scope_id' => exporterUserId(), 'group' => 'app', 'key' => 'internal_scope_setting',
+            'value' => '"internal-secret"', 'metadata' => null, 'revision' => 5,
+            'updated_by' => exporterPublicId(), 'created_at' => $timestamp, 'updated_at' => $timestamp,
+        ],
+    ]);
+
+    $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
+    $rows = $export['settings']['rows'];
+    $authored = collect($rows)->firstWhere('key', 'private_setting');
+    $customScope = collect($rows)->firstWhere('key', 'custom_scope_setting');
+    $internalScope = collect($rows)->firstWhere('key', 'internal_scope_setting');
+    $json = json_encode($export, JSON_THROW_ON_ERROR);
+
+    expect($authored)->toBe([
+        'scope' => 'user',
+        'scope_id' => null,
+        'group' => 'app',
+        'key' => 'private_setting',
+        'updated_at' => $timestamp,
+    ])
+        ->and($customScope)->toBe([
+            'scope' => 'team',
+            'scope_id' => null,
+            'group' => 'app',
+            'key' => 'custom_scope_setting',
+            'updated_at' => $timestamp,
+        ])
+        ->and($internalScope)->toBe([
+            'scope' => 'team',
+            'scope_id' => null,
+            'group' => 'app',
+            'key' => 'internal_scope_setting',
+            'updated_at' => $timestamp,
+        ])
+        ->and($json)->not->toContain('another-user')
+        ->and($json)->not->toContain(exporterUserId())
+        ->and($json)->not->toContain($customScopeId)
+        ->and($json)->not->toContain('third-party-secret')
+        ->and($json)->not->toContain('custom-secret')
+        ->and($json)->not->toContain('internal-secret');
 });
