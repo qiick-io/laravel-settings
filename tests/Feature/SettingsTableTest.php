@@ -97,6 +97,12 @@ it('treats trailing spaces as part of every natural-key column on every engine',
 it('uses dateTime with no database default for every date column on every engine', function (): void {
     $schema = new SchemaInspector;
     $dateColumns = [];
+    // MariaDB reports an absent default as the literal string 'NULL'; both mean PHP writes the value.
+    $hasNoDatabaseDefault = static function (array $column): bool {
+        $default = $column['default'] ?? null;
+
+        return $default === null || (is_string($default) && strcasecmp($default, 'NULL') === 0);
+    };
 
     foreach (Schema::getTableListing() as $table) {
         foreach (Schema::getColumns($table) as $column) {
@@ -109,7 +115,7 @@ it('uses dateTime with no database default for every date column on every engine
             $dateColumns[] = "{$table}.{$name}";
 
             expect($schema->isDateTimeNotTimestamp($table, $name))->toBeTrue("{$table}.{$name} must be a dateTime, not MySQL TIMESTAMP.")
-                ->and($column['default'] ?? null)->toBeNull("{$table}.{$name} must be written from PHP in UTC, not by a database default.");
+                ->and($hasNoDatabaseDefault($column))->toBeTrue("{$table}.{$name} must be written from PHP in UTC, not by a database default.");
         }
     }
 

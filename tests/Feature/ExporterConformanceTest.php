@@ -147,7 +147,8 @@ it('X4: reads the memo and changes neither the table nor the memo', function ():
     expect($rows)->toHaveCount(1)
         ->and($rows[0]['group'])->toBe('app')
         ->and($rows[0]['key'])->toBe('profile')
-        ->and($rows[0]['value'])->toBe(json_encode(['person' => ['Ada']], JSON_THROW_ON_ERROR))
+        // MySQL's JSON column returns whitespace-normalised text; compare the value, not its bytes.
+        ->and(json_decode((string) $rows[0]['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada']])
         ->and(DB::table('settings')->orderBy('id')->get()->toArray())->toEqual($before)
         ->and($memo->countScope('user', exporterUserId()))->toBe($memoCount);
 
@@ -206,10 +207,19 @@ it('X7: memo export sorts groups and keys, skips secrets and keeps numeric ident
 
     auth()->forgetGuards();
 
-    expect(app(SettingsGroupMemo::class)->exportScope('user', exporterUserId()))->toBe([
-        ['group' => '0', 'key' => '0', 'value' => json_encode(['zero' => true], JSON_THROW_ON_ERROR)],
-        ['group' => 'alpha', 'key' => 'alpha', 'value' => json_encode(['a' => 1], JSON_THROW_ON_ERROR)],
-        ['group' => 'zeta', 'key' => 'zulu', 'value' => json_encode(['z' => 2], JSON_THROW_ON_ERROR)],
+    // MySQL's JSON column returns whitespace-normalised text; compare the values, not their bytes.
+    $exportedRows = array_map(
+        static fn (array $row): array => [
+            ...$row,
+            'value' => json_decode((string) $row['value'], true, 512, JSON_THROW_ON_ERROR),
+        ],
+        app(SettingsGroupMemo::class)->exportScope('user', exporterUserId()),
+    );
+
+    expect($exportedRows)->toBe([
+        ['group' => '0', 'key' => '0', 'value' => ['zero' => true]],
+        ['group' => 'alpha', 'key' => 'alpha', 'value' => ['a' => 1]],
+        ['group' => 'zeta', 'key' => 'zulu', 'value' => ['z' => 2]],
     ]);
 });
 
