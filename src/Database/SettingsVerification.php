@@ -10,6 +10,7 @@ use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
+use Qiick\Settings\SettingTypeMismatchException;
 use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
@@ -63,8 +64,18 @@ final readonly class SettingsVerification
         }
 
         if ($row->encryption === null) {
-            return $value === null
-                || (! $definition->isSecret() && $definition->accepts($definition->fromStoredValue($row->value)));
+            if ($value === null) {
+                return true;
+            }
+
+            try {
+                // A row newer than its definition, or one the upcaster cannot read, is invalid.
+                $currentValue = $definition->upcast($row->value, $row->storedValueVersion());
+            } catch (SettingTypeMismatchException) {
+                return false;
+            }
+
+            return ! $definition->isSecret() && $definition->accepts($definition->fromStoredValue($currentValue));
         }
 
         if (! $definition->isSecret() || ! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($value)) {
@@ -88,9 +99,16 @@ final readonly class SettingsVerification
             throw new InvalidArgumentException('A settings row has an invalid scope identifier.');
         }
 
-        $scope = ScopeRef::of($row->scope, $identity);
+        $organisationId = $row->getRawOriginal('organisation_id');
 
-        if ($scope->id !== $identity) {
+        if ($organisationId !== null && ! is_string($organisationId)) {
+            throw new InvalidArgumentException('A settings row has an invalid organisation identifier.');
+        }
+
+        $scope = ScopeRef::of($row->scope, $identity, $organisationId);
+
+        // An organisation scope implies its own organisation, so the stored column must say so too.
+        if ($scope->id !== $identity || $scope->organisationId !== $organisationId) {
             throw new InvalidArgumentException('A settings row has a noncanonical scope identifier.');
         }
 

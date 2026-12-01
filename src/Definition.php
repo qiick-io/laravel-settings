@@ -20,6 +20,12 @@ use TypeError;
  * backing value. Invalid stored values use the default and report SettingTypeMismatchException.
  * Secret definitions are strings with a null default and no config fallback.
  *
+ * A definition whose value shape changes declares a new {@see version()} with an
+ * upcaster: rows written under an older version are upcast on read, so the
+ * (possibly encrypted) rows never need a data migration. {@see inherits()} opts a
+ * setting into read inheritance: user in organisation, then organisation, then
+ * instance, then the declared default.
+ *
  * @api
  *
  * @phpstan-type SettingType 'bool'|'int'|'float'|'string'|'json'|'enum'
@@ -34,6 +40,13 @@ final class Definition
     private bool $isSecret;
 
     private mixed $defaultValue = null;
+
+    private int $valueVersion;
+
+    /** @var (Closure(mixed, int): mixed)|null */
+    private ?Closure $upcaster = null;
+
+    private bool $shouldInherit;
 
     /**
      * @param  SettingType  $type
@@ -50,6 +63,8 @@ final class Definition
 
         $this->scopeNames = ['instance'];
         $this->isSecret = false;
+        $this->valueVersion = 1;
+        $this->shouldInherit = false;
     }
 
     public static function bool(string $key): self
@@ -125,7 +140,7 @@ final class Definition
     /** Marks a string setting as encrypted, with null as its only default. */
     public function secret(): self
     {
-        if ($this->type !== 'string' || $this->defaultValue !== null) {
+        if ($this->type !== 'string' || $this->defaultValue !== null || $this->valueVersion !== 1) {
             throw new InvalidArgumentException('A secret setting must be a string with a null default.');
         }
 
@@ -150,6 +165,71 @@ final class Definition
         $definition->defaultValue = $value;
 
         return $definition;
+    }
+
+    /**
+     * Declares the current shape version of the value and how to upcast an older one.
+     *
+     * @param  int  $version  the version new writes store, 2 or more, at most 32767
+     * @param  Closure(mixed $storedValue, int $storedVersion): mixed  $upcaster  returns the value in the
+     *                                                                            current shape; it receives
+     *                                                                            the decoded JSON value
+     *
+     * @throws InvalidArgumentException for a secret or a version outside 2..32767
+     */
+    public function version(int $version, Closure $upcaster): self
+    {
+        if ($this->isSecret || $version < 2 || $version > StorageIdentifier::MAX_VALUE_VERSION) {
+            throw new InvalidArgumentException('A settings value version must be 2 to 32767 on a setting that is not secret.');
+        }
+
+        $definition = clone $this;
+        $definition->valueVersion = $version;
+        $definition->upcaster = $upcaster;
+
+        return $definition;
+    }
+
+    /**
+     * Reads fall back to the enclosing scopes when this scope stores no value: a user in an
+     * organisation, then the organisation, then the instance, then the declared default.
+     * Only scopes the definition declares take part; edit reads (`forEdit()`)
+     * still show the scope's own values.
+     */
+    public function inherits(): self
+    {
+        $definition = clone $this;
+        $definition->shouldInherit = true;
+
+        return $definition;
+    }
+
+    public function shouldInherit(): bool
+    {
+        return $this->shouldInherit;
+    }
+
+    public function valueVersion(): int
+    {
+        return $this->valueVersion;
+    }
+
+    /**
+     * @internal Brings a stored value to the current shape.
+     *
+     * @throws SettingTypeMismatchException when the stored version is newer than the definition
+     */
+    public function upcast(#[SensitiveParameter] mixed $value, int $storedVersion): mixed
+    {
+        if ($storedVersion > $this->valueVersion || $storedVersion < 1) {
+            throw new SettingTypeMismatchException("Stored setting {$this->key} has an unknown value version.");
+        }
+
+        if ($storedVersion === $this->valueVersion || $this->upcaster === null) {
+            return $value;
+        }
+
+        return ($this->upcaster)($value, $storedVersion);
     }
 
     public function group(): string

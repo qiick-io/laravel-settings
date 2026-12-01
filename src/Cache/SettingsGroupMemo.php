@@ -29,13 +29,14 @@ final class SettingsGroupMemo
     public function rows(ScopeRef $scope, string $group): Collection
     {
         $identity = $this->identity($scope->scope, $scope->id);
+        $groupKey = $this->groupKey($scope, $group);
         $isInTransaction = $this->table->connection()->transactionLevel() > 0;
 
-        if (! $isInTransaction && isset($this->groups[$identity][$group])) {
-            return $this->groups[$identity][$group];
+        if (! $isInTransaction && isset($this->groups[$identity][$groupKey])) {
+            return $this->groups[$identity][$groupKey];
         }
 
-        $rows = $this->table->group($scope, $group)->get(['key', 'value', 'encryption'])->keyBy('key');
+        $rows = $this->table->group($scope, $group)->get(['key', 'value', 'encryption', 'value_version'])->keyBy('key');
 
         if ($isInTransaction) {
             return $rows;
@@ -47,12 +48,12 @@ final class SettingsGroupMemo
             return $rows;
         }
 
-        return $this->groups[$identity][$group] = $memoRows;
+        return $this->groups[$identity][$groupKey] = $memoRows;
     }
 
     public function forget(ScopeRef $scope, string $group): void
     {
-        unset($this->groups[$this->identity($scope->scope, $scope->id)][$group]);
+        unset($this->groups[$this->identity($scope->scope, $scope->id)][$this->groupKey($scope, $group)]);
     }
 
     public function countScope(string $scope, #[SensitiveParameter] string $id): int
@@ -109,6 +110,12 @@ final class SettingsGroupMemo
         }
 
         return true;
+    }
+
+    /** Groups of one scope and id are kept per organisation, so forgetScope() drops every organisation. */
+    private function groupKey(ScopeRef $scope, string $group): string
+    {
+        return serialize([$scope->organisationKey(), $group]);
     }
 
     private function identity(string $scope, #[SensitiveParameter] string $id): string

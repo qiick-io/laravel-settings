@@ -32,9 +32,12 @@ final class CheckSettingsCommand extends Command
             return self::FAILURE;
         }
 
+        // Columns added during the betas, which an adopted or beta table may lack.
+        $currentColumns = ['updated_by', 'organisation_id', 'organisation_key', 'value_version'];
+
         try {
             $hasTable = Schema::hasTable(Setting::TABLE);
-            $hasAuthorColumn = $hasTable && Schema::hasColumn(Setting::TABLE, 'updated_by');
+            $hasCurrentColumns = $hasTable && Schema::hasColumns(Setting::TABLE, $currentColumns);
             $hasWriteLocks = $hasTable && Schema::hasTable(SettingsWriteLock::TABLE);
             $lockIds = $hasWriteLocks
                 ? Schema::getConnection()->table(SettingsWriteLock::TABLE)->useWritePdo()->orderBy('id')->pluck('id')->all()
@@ -51,9 +54,9 @@ final class CheckSettingsCommand extends Command
             return self::FAILURE;
         }
 
-        if (! $hasAuthorColumn) {
-            // A beta schema without the column fails every write and erasure.
-            $this->error('The settings table is missing the updated_by column. See UPGRADING.md.');
+        if (! $hasCurrentColumns) {
+            // A beta schema without these columns fails every write and erasure.
+            $this->error('The settings table is missing a column of the current schema ('.implode(', ', $currentColumns).'). See UPGRADING.md.');
 
             return self::FAILURE;
         }

@@ -57,6 +57,32 @@ Definitions use the `app` group and allow only the `instance` scope by default. 
 
 Secret definitions use `string()->secret()` and have a null default. The package reads secrets from encrypted database values. Products that provide their own environment fallback handle it in application code.
 
+### Organisations and inheritance
+
+`ScopeRef::userInOrganisation($user, $organisationUuid)` addresses a user's settings inside one organisation; `ScopeRef::user($user)` stays their global settings, and both can coexist. `ScopeRef::organisation($uuid)` is the organisation's own settings. The organisation is part of the natural key, so each is its own group with its own revision.
+
+A definition with `->inherits()` reads, when its scope stores no value, the organisation's value (for a per-organisation scope), then the instance value, then the default, each level only when the definition declares that scope:
+
+```php
+Definition::string('theme')->scopes('instance', 'organisation', 'user')->default('light')->inherits();
+```
+
+`forEdit()` always shows the scope's own values, so an edit form never saves an inherited value as the scope's own. Without `inherits()`, reads never look past their scope.
+
+### Changing a value's shape
+
+When the shape of a stored value changes, give the definition a new version and an upcaster instead of migrating rows (which may be encrypted):
+
+```php
+Definition::json('layout')->scopes('user')->version(2, fn (mixed $stored, int $storedVersion): array => ['columns' => $stored]);
+```
+
+Writes store the version in `value_version`; a read of an older row passes the stored value through the upcaster, and a row newer than the definition (written by a later release) reads the default and reports `SettingTypeMismatchException`. Secrets cannot be versioned.
+
+### History
+
+Every write passes each key to `SettingsChangeRecorderContract` inside its transaction, with old and new values (secrets as `[redacted]`), the revision and the actor. The package binds a no-op; `qiick/laravel-audit` records the changes in the activity log when it is installed, and a product can bind its own recorder. A recorder that throws rolls the write back.
+
 ## Reading and editing settings
 
 Resolve `Qiick\Settings\Contracts\SettingsContract` from the Laravel container. Typed reads use the stored value or the declared default. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
@@ -75,7 +101,7 @@ Each request or job reads committed settings from the database and reuses the re
 
 ## User erasure
 
-Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings, clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. User settings are global. Call the eraser only for full erasure requests. See the [public API](docs/public-api.md#classes) for arguments and reporting.
+Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings (global and per organisation), clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. With an organisation ID it does the same only for rows of that organisation, which serves removing a person from one organisation. See the [public API](docs/public-api.md#classes) for arguments and reporting.
 
 ## Maintenance commands
 

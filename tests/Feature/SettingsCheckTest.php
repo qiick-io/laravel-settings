@@ -26,25 +26,25 @@ it('reports when the settings table is missing', function (): void {
 
     $this->artisan('settings:check')
         ->expectsOutput('The settings table is missing.')
-        ->doesntExpectOutput('The settings table is missing the updated_by column. See UPGRADING.md.')
+        ->doesntExpectOutput('The settings table is missing a column of the current schema (updated_by, organisation_id, organisation_key, value_version). See UPGRADING.md.')
         ->doesntExpectOutput('The settings write locks table is missing.')
         ->assertExitCode(1);
 });
 
-it('reports a beta settings table without the updated_by column', function (): void {
+it('reports a beta settings table without the current columns', function (): void {
     Schema::shouldReceive('hasTable')->with('settings')->once()->andReturnTrue();
-    Schema::shouldReceive('hasColumn')->with('settings', 'updated_by')->once()->andReturnFalse();
+    Schema::shouldReceive('hasColumns')->with('settings', ['updated_by', 'organisation_id', 'organisation_key', 'value_version'])->once()->andReturnFalse();
     Schema::shouldReceive('hasTable')->with('settings_write_locks')->once()->andReturnFalse();
 
     $this->artisan('settings:check')
-        ->expectsOutput('The settings table is missing the updated_by column. See UPGRADING.md.')
+        ->expectsOutput('The settings table is missing a column of the current schema (updated_by, organisation_id, organisation_key, value_version). See UPGRADING.md.')
         ->doesntExpectOutput('The settings write locks table is missing.')
         ->assertExitCode(1);
 });
 
 it('reports when the write locks table is missing', function (): void {
     Schema::shouldReceive('hasTable')->with('settings')->once()->andReturnTrue();
-    Schema::shouldReceive('hasColumn')->with('settings', 'updated_by')->once()->andReturnTrue();
+    Schema::shouldReceive('hasColumns')->with('settings', ['updated_by', 'organisation_id', 'organisation_key', 'value_version'])->once()->andReturnTrue();
     Schema::shouldReceive('hasTable')->with('settings_write_locks')->once()->andReturnFalse();
 
     $this->artisan('settings:check')

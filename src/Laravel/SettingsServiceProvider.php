@@ -14,11 +14,13 @@ use Qiick\Settings\Console\Commands\ImportSettingsCommand;
 use Qiick\Settings\Console\Commands\ReencryptSettingsCommand;
 use Qiick\Settings\Console\Commands\VerifySettingsCommand;
 use Qiick\Settings\Contracts\SettingsActorResolverContract;
+use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\DatabaseSettings;
 use Qiick\Settings\ScopeRegistry;
 use Qiick\Settings\Support\DefaultGuardActorResolver;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\NullSettingsChangeRecorder;
 
 /** @internal Wires the package into the Laravel application. */
 final class SettingsServiceProvider extends ServiceProvider
@@ -84,6 +86,8 @@ final class SettingsServiceProvider extends ServiceProvider
     {
         // A product binds its own resolver to attribute API-key, MCP and other non-guard writes.
         $this->app->bindIf(SettingsActorResolverContract::class, DefaultGuardActorResolver::class);
+        // laravel-audit or a product binds a recorder that keeps the history of settings writes.
+        $this->app->bindIf(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
     }
 
     private function registerMigrations(SettingsConfig $config): void

@@ -51,3 +51,17 @@ it('locks every bucket including bucket zero when acquiring all locks', function
 
     (new SettingsWriteLock)->acquireAll($connection);
 });
+
+it('hashes the organisation into the bucket of a per-organisation group', function (): void {
+    $connection = Mockery::mock(Connection::class);
+    $connection->shouldReceive('getDriverName')->once()->andReturn('pgsql');
+    $query = Mockery::mock(Builder::class);
+    $connection->shouldReceive('table')->with('settings_write_locks')->once()->andReturn($query);
+    // The global group of the same user hashes to bucket 3.
+    $query->shouldReceive('where')->with('id', 21)->once()->andReturnSelf();
+    $query->shouldReceive('lockForUpdate')->once()->andReturnSelf();
+    $query->shouldReceive('value')->with('id')->once()->andReturn(21);
+    $query->shouldReceive('update')->with(['id' => 21])->once()->andReturn(1);
+
+    (new SettingsWriteLock)->acquire($connection, ScopeRef::of('user', '042', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'), ['app']);
+});
