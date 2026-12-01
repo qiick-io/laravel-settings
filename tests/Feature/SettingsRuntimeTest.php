@@ -126,9 +126,9 @@ it('reports mismatched database values without including the stored value', func
     }));
     app()->instance(ExceptionHandler::class, $reporter);
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'limit', 'value' => '"synthetic-invalid-value"', 'encryption' => null],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => '"synthetic-invalid-value"', 'encryption' => null],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'enabled', 'value' => 'true', 'encryption' => 'laravel-v1'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'limit', 'value' => '"synthetic-invalid-value"', 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => '"synthetic-invalid-value"', 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'enabled', 'value' => 'true', 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
     $settings = app(SettingsContract::class);
 
@@ -172,6 +172,7 @@ it('fails closed when a stored secret is corrupt or plaintext', function (?strin
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token',
         'value' => $value, 'encryption' => $encryption,
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     expect(fn () => $settings->secret('token'))->toThrow(UndecryptableSettingException::class);
@@ -257,6 +258,7 @@ it('rejects a batch whose JSON or group revision cannot be stored', function ():
 
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'design', 'key' => 'footer', 'revision' => 2147483646, 'value' => '"previous"',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
     $settings->set(['footer' => 'current']);
     expect($settings->revision('design'))->toBe(2147483647);

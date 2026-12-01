@@ -130,7 +130,7 @@ it('nulls the person’s authorship of settings in other scopes and keeps the va
     $settings->set(['name' => 'organisation value'], ScopeRef::organisation(erasedSettingsUserPublicId()));
     $this->actingAs(new GenericUser(['id' => '42', 'public_id' => 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d']));
     // A row authored under the person's internal key, as no writer stores it, is not the person's authorship.
-    DB::table('settings')->insert(['scope' => 'instance', 'group' => 'legacy', 'key' => 'name', 'updated_by' => '042']);
+    DB::table('settings')->insert(['scope' => 'instance', 'group' => 'legacy', 'key' => 'name', 'updated_by' => '042', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
     $settings->set(['name' => 'other author'], ScopeRef::of('user', '42'));
     $authoredRows = fn () => DB::table('settings')->orderBy('id')->get(['scope', 'value', 'updated_by', 'revision', 'updated_at'])->all();
     $before = $authoredRows();

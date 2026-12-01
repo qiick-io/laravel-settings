@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Settings\Contracts\SettingsContract;
@@ -166,6 +167,7 @@ it('diagnoses the first orphaned row without printing its key, scope identity or
     $rowId = DB::table('settings')->insertGetId([
         'scope' => 'user', 'scope_id' => 'synthetic-private-id', 'group' => 'app',
         'key' => 'synthetic-retired-key', 'value' => '"synthetic plaintext"',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $this->artisan('settings:export')
@@ -269,6 +271,36 @@ it('restores the stored scope string and writes the legacy numeric column', func
     } finally {
         unlink($file);
     }
+});
+
+it('restores a row whose archive predates the non-null timestamps with the restore time', function (): void {
+    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+    Date::setTestNow('2026-12-01 10:00:00');
+
+    try {
+        $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
+        $row = DB::table('settings')->first();
+        expect($row->created_at)->toBe('2026-12-01 10:00:00')
+            ->and($row->updated_at)->toBe('2026-12-01 10:00:00');
+    } finally {
+        Date::setTestNow();
+        unlink($file);
+    }
+});
+
+it('keeps a beta database\'s null stamps as null in the archive, so a restore fills them', function (): void {
+    Schema::table('settings', function ($table): void {
+        $table->dateTime('created_at')->nullable()->change();
+        $table->dateTime('updated_at')->nullable()->change();
+    });
+    app(SettingsContract::class)->set(['name' => 'beta']);
+    DB::table('settings')->where('key', 'name')->update(['created_at' => null, 'updated_at' => '2026-11-25 11:00:00']);
+
+    expect(Artisan::call('settings:export'))->toBe(0);
+    $row = json_decode(Artisan::output(), flags: JSON_THROW_ON_ERROR)->settings[0];
+
+    expect($row->created_at)->toBeNull()
+        ->and($row->updated_at)->toBe('2026-11-25 11:00:00');
 });
 
 it('requires a readable archive file', function (): void {

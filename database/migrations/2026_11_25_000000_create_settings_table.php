@@ -43,8 +43,8 @@ return new class extends Migration
             $table->json('metadata')->nullable();
             // The user key of the last authenticated writer; no foreign key, because the package does not own the users table.
             $table->string('updated_by', 36)->nullable();
-            $table->dateTime('created_at')->nullable();
-            $table->dateTime('updated_at')->nullable();
+            $table->dateTime('created_at');
+            $table->dateTime('updated_at');
 
             $table->unique(['scope', 'scope_id', 'group', 'key'], 'settings_scope_unique');
             $table->index('updated_by', 'settings_updated_by_index');

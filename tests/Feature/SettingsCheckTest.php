@@ -89,6 +89,34 @@ it('loads the shipped migration option before boot', function (): void {
     expect(config('settings.migrations.load'))->toBeTrue();
 });
 
+it('reads the migration option from SETTINGS_MIGRATIONS_LOAD', function (): void {
+    putenv('SETTINGS_MIGRATIONS_LOAD=false');
+
+    try {
+        $shippedConfig = require dirname(__DIR__, 2).'/config/settings.php';
+    } finally {
+        putenv('SETTINGS_MIGRATIONS_LOAD');
+    }
+
+    expect($shippedConfig['migrations']['load'])->toBeFalse();
+});
+
+it('applies SETTINGS_MIGRATIONS_LOAD to an older published config with an empty migrations section', function (): void {
+    putenv('SETTINGS_MIGRATIONS_LOAD=false');
+    config(['settings' => ['migrations' => [], 'columns' => 'not an array']]);
+
+    try {
+        (new SettingsServiceProvider($this->app))->register();
+    } finally {
+        putenv('SETTINGS_MIGRATIONS_LOAD');
+    }
+
+    expect($this->app->make(SettingsConfig::class)->shouldLoadMigrations())->toBeFalse()
+        ->and(config('settings.encryption.strict'))->toBeTrue()
+        // A published section that is not an array stays for validation to report.
+        ->and(config('settings.columns'))->toBe('not an array');
+});
+
 it('reports the invalid configuration key without printing its value', function (): void {
     config(['settings.migrations.load' => 'sensitive typo']);
 

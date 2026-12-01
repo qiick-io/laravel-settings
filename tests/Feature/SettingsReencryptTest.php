@@ -31,6 +31,7 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'retired', 'encryption' => 'laravel-v1',
         'value' => json_encode($retiredCiphertext, JSON_THROW_ON_ERROR),
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
     $previousKey = config('app.key');
     $currentKey = random_bytes(32);
@@ -85,6 +86,7 @@ it('reports invalid stored ciphertext without printing or changing it', function
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token',
         'value' => $value, 'encryption' => 'laravel-v1',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $this->artisan('settings:reencrypt')
@@ -98,8 +100,8 @@ it('reports invalid stored ciphertext without printing or changing it', function
 it('continues after encountering an invalid stored scope', function (): void {
     $ciphertext = json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR);
     DB::table('settings')->insert([
-        ['scope' => 'unregistered', 'scope_id' => 'other', 'group' => 'app', 'key' => 'invalid', 'value' => $ciphertext, 'encryption' => 'laravel-v1'],
-        ['scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'token', 'value' => $ciphertext, 'encryption' => 'laravel-v1'],
+        ['scope' => 'unregistered', 'scope_id' => 'other', 'group' => 'app', 'key' => 'invalid', 'value' => $ciphertext, 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'token', 'value' => $ciphertext, 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
     $previousKey = config('app.key');
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => [$previousKey]]);
@@ -115,6 +117,7 @@ it('fails without modifying ciphertext when the group write lock is unavailable'
     $ciphertext = json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR);
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => $ciphertext, 'encryption' => 'laravel-v1',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
     DB::table('settings_write_locks')->where('id', 36)->delete();
 
