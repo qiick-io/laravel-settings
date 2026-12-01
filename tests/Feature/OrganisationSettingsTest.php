@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
+use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
 use Qiick\Settings\SettingTypeMismatchException;
@@ -225,4 +226,12 @@ it('keeps the groups of one scope apart in the request memo', function (): void 
     expect($settings->all('app', $scope)['nickname'])->toBe('at work')
         ->and($settings->all('display', $scope))->toBe(['density' => 'compact'])
         ->and($settings->string('nickname', $scope))->toBe('at work');
+});
+
+it('reads a row from before value_version as version 1', function (): void {
+    $legacyRow = (new Setting)->setRawAttributes(['key' => 'layout', 'value' => '4'], sync: true);
+    $currentRow = (new Setting)->setRawAttributes(['key' => 'layout', 'value' => '4', 'value_version' => '2'], sync: true);
+
+    expect($legacyRow->storedValueVersion())->toBe(1)
+        ->and($currentRow->storedValueVersion())->toBe(2);
 });
