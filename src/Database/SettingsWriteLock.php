@@ -26,7 +26,12 @@ final class SettingsWriteLock
         $buckets = [];
 
         foreach ($groups as $group) {
-            $bucket = crc32(serialize([$scope->scope, $scope->id, $group])) & self::MAX_BUCKET_ID;
+            // The full natural key, so the lock follows the unique key; a group outside any
+            // organisation keeps the three-part identity it always hashed to.
+            $identity = $scope->organisationId === null
+                ? [$scope->scope, $scope->id, $group]
+                : [$scope->scope, $scope->id, $scope->organisationId, $group];
+            $bucket = crc32(serialize($identity)) & self::MAX_BUCKET_ID;
             $buckets[$bucket] = $bucket;
         }
 

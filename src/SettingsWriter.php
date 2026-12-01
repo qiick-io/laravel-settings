@@ -14,6 +14,8 @@ use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Contracts\SettingsActorResolverContract;
+use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
+use Qiick\Settings\Data\SettingChangeData;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Database\SettingsWriteLock;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
@@ -33,6 +35,7 @@ final readonly class SettingsWriter
         private SettingsGroupMemo $memo,
         private Dispatcher $events,
         private SettingsActorResolverContract $actors,
+        private SettingsChangeRecorderContract $recorder,
     ) {}
 
     /** @param array<array-key, mixed> $values */
@@ -79,7 +82,7 @@ final readonly class SettingsWriter
 
     /**
      * @param  array<array-key, mixed>  $values
-     * @return array<array-key, list<array{key: string, value: ?string, encryption: ?string}>>
+     * @return array<array-key, list<array{key: string, value: ?string, encryption: ?string, value_version: int, is_secret: bool}>>
      */
     private function prepare(#[SensitiveParameter] array $values, ScopeRef $scope): array
     {
@@ -93,7 +96,12 @@ final readonly class SettingsWriter
                 throw new InvalidArgumentException('A settings key is undeclared or disallowed in this scope.');
             }
 
-            $prepared[$definition->group()][] = ['key' => $definition->key, ...$this->encode($definition, $value)];
+            $prepared[$definition->group()][] = [
+                'key' => $definition->key,
+                ...$this->encode($definition, $value),
+                'value_version' => $definition->valueVersion(),
+                'is_secret' => $definition->isSecret(),
+            ];
         }
 
         return $prepared;
@@ -128,15 +136,26 @@ final readonly class SettingsWriter
         }
     }
 
-    /** @param list<array{key: string, value: ?string, encryption: ?string}> $values */
+    /**
+     * Upserts the group's values and hands each change to the recorder, inside the caller's transaction.
+     *
+     * @param  list<array{key: string, value: ?string, encryption: ?string, value_version: int, is_secret: bool}>  $values
+     */
     private function write(Connection $connection, ScopeRef $scope, string $group, array $values, int $revision): void
     {
+        // The group rows are already locked by lockedRevision(), so these are the values being replaced.
+        $previousValuesByKey = $this->table->group($scope, $group)
+            ->whereIn('key', array_column($values, 'key'))
+            ->toBase()
+            ->pluck('value', 'key')
+            ->all();
+        $existingKeys = array_flip(array_map(strval(...), array_keys($previousValuesByKey)));
         $scopeColumn = $this->config->scopeIdColumn();
         $legacyColumn = $this->config->legacyScopeIdColumn();
         $timestamp = Date::now('UTC')->toDateTimeString();
         $actorPublicId = $this->actorPublicId();
         $rows = [];
-        $updatedColumns = ['value', 'encryption', 'revision', 'updated_by', 'updated_at'];
+        $updatedColumns = ['value', 'encryption', 'value_version', 'revision', 'updated_by', 'updated_at'];
 
         if ($legacyColumn !== null) {
             $updatedColumns[] = $legacyColumn;
@@ -146,10 +165,12 @@ final readonly class SettingsWriter
             $row = [
                 'scope' => $scope->scope,
                 $scopeColumn => $scope->id,
+                'organisation_id' => $scope->organisationId,
                 'group' => $group,
                 'key' => $value['key'],
                 'value' => $value['value'],
                 'encryption' => $value['encryption'],
+                'value_version' => $value['value_version'],
                 'revision' => $revision,
                 'updated_by' => $actorPublicId,
                 'created_at' => $timestamp,
@@ -163,7 +184,44 @@ final readonly class SettingsWriter
             $rows[] = $row;
         }
 
-        $connection->table(Setting::TABLE)->upsert($rows, ['scope', $scopeColumn, 'group', 'key'], $updatedColumns);
+        $connection->table(Setting::TABLE)->upsert($rows, ['scope', $scopeColumn, 'organisation_key', 'group', 'key'], $updatedColumns);
+
+        foreach ($values as $value) {
+            $key = $value['key'];
+            $previousValue = $previousValuesByKey[$key] ?? null;
+            $this->recorder->record(new SettingChangeData(
+                scope: $scope->scope,
+                scopeId: $scope->id,
+                organisationId: $scope->organisationId,
+                group: $group,
+                key: $key,
+                operation: match (true) {
+                    ! isset($existingKeys[$key]) => SettingChangeData::CREATED,
+                    $value['value'] === null => SettingChangeData::CLEARED,
+                    default => SettingChangeData::UPDATED,
+                },
+                oldValue: $this->recordedValue($previousValue, $value['is_secret']),
+                newValue: $this->recordedValue($value['value'], $value['is_secret']),
+                isSecret: $value['is_secret'],
+                revision: $revision,
+                actorPublicId: $actorPublicId,
+            ));
+        }
+    }
+
+    /** The stored JSON decoded for the history; a secret's ciphertext never leaves as anything but a mask. */
+    private function recordedValue(#[SensitiveParameter] mixed $storedJson, bool $isSecret): mixed
+    {
+        if (! is_string($storedJson)) {
+            return null;
+        }
+
+        if ($isSecret) {
+            return SettingChangeData::REDACTED;
+        }
+
+        // A corrupt earlier value must not block the write that replaces it.
+        return json_decode($storedJson, true);
     }
 
     /**

@@ -18,7 +18,13 @@ use Qiick\Settings\Models\Setting;
 use RuntimeException;
 use SensitiveParameter;
 
-/** @api Erases the settings stored for one person using the fleet erasure contract. */
+/**
+ * @api Erases the settings stored for one person using the fleet erasure contract.
+ *
+ * With an organisation, only rows of that organisation (`organisation_id`) are touched:
+ * the person's own per-organisation settings are deleted and their authorship of that
+ * organisation's rows is cleared; their global settings and other organisations stay.
+ */
 final readonly class SettingsEraser
 {
     public const string DELETE = 'delete';
@@ -49,8 +55,8 @@ final readonly class SettingsEraser
     ): ErasureReport {
         $this->validate($userPublicId, $mode, $publicIds, $identifiers);
 
-        if ($organisationId !== null) {
-            throw new OrganisationScopeUnsupportedException('Settings erasure does not support an organisation scope.');
+        if ($organisationId !== null && ! Str::isUuid($organisationId)) {
+            throw new InvalidArgumentException('The organisation ID must be a UUID.');
         }
 
         try {
@@ -62,6 +68,11 @@ final readonly class SettingsEraser
             // Authorship is stored by public UUID; the internal user key only identifies the person's own scope.
             $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', strtolower($userPublicId))
                 ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $userId));
+
+            if ($organisationId !== null) {
+                $rows->where('organisation_id', strtolower($organisationId));
+                $authoredRows->where('organisation_id', strtolower($organisationId));
+            }
 
             return $connection->transaction(function () use ($connection, $rows, $authoredRows, $userId, $mode, $dryRun): ErasureReport {
                 if ($dryRun) {

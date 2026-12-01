@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added (pre-RC schema headroom)
+
+- Per-organisation settings: `settings.organisation_id` plus a generated `organisation_key` in the unique key `(scope, scope_id, organisation_key, group, key)`; `ScopeRef::userInOrganisation()`, `ScopeRef::inOrganisation()` and `ScopeRef::of(..., $organisationId)`. The write-lock bucket hashes the organisation too.
+- `Definition::inherits()`: opt-in reads from user in organisation to organisation to instance to default. `forEdit()` stays the scope's own.
+- `Definition::version($version, $upcaster)` and `settings.value_version`: older value shapes are upcast on read; a newer row reads the default and reports `SettingTypeMismatchException`.
+- `SettingsChangeRecorderContract` with `SettingChangeData`, called inside the write transaction with old and new values (secrets `[redacted]`); `NullSettingsChangeRecorder` is the default binding.
+- `SettingsEraser` and `SettingsExporter` accept an organisation ID and narrow to its rows; export rows carry `organisation_id`. `OrganisationScopeUnsupportedException` is removed.
+- Archive version 2 carries `organisation_id` and `value_version`; version-1 archives still restore. `settings:check` also requires the new columns.
+
 ### Upgrade notes
 
 - Public class names, namespaces and command class names changed before 1.0; update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-in-the-next-release). No aliases ship and Artisan signatures are unchanged.

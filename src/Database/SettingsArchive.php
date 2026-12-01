@@ -15,6 +15,7 @@ use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\StorageIdentifier;
 use SensitiveParameter;
 use stdClass;
 use ValueError;
@@ -24,7 +25,10 @@ final readonly class SettingsArchive
 {
     // Line coverage never records a constant declaration, so Pest reports mutants of these values as uncovered;
     // the archive tests pin the version and a 51-row import that spans two chunks.
-    private const int ARCHIVE_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+    private const int ARCHIVE_VERSION = 2; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    // Version 1 predates organisations and value versions; its rows restore with neither.
+    private const int FIRST_ARCHIVE_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     private const int INSERT_CHUNK_SIZE = 50; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
@@ -52,10 +56,12 @@ final readonly class SettingsArchive
             $rows[] = [
                 'scope' => $scope->scope,
                 'scope_id' => $scope->id,
+                'organisation_id' => $scope->organisationId,
                 'group' => $row->group,
                 'key' => $row->key,
                 'value' => $this->verification->json($row, 'value'),
                 'encryption' => $row->encryption,
+                'value_version' => $this->valueVersion($row->getRawOriginal('value_version')),
                 'revision' => $this->revision($row->revision),
                 'metadata' => $this->verification->json($row, 'metadata'),
                 'created_at' => $this->timestamp($row->getRawOriginal('created_at')),
@@ -79,7 +85,7 @@ final readonly class SettingsArchive
     }
 
     /**
-     * Reads the envelope and returns its row inputs unchanged.
+     * Reads the envelope and returns its row inputs, a version-1 row given the fields version 2 added.
      *
      * @return array<array-key, mixed>
      */
@@ -98,9 +104,25 @@ final readonly class SettingsArchive
 
         // json_decode() returns objects only as stdClass, and a decoded array or scalar has no version, so the
         // version check rejects it either way: dropping the instanceof test changes nothing.
-        if (! $document instanceof stdClass || ($document->version ?? null) !== self::ARCHIVE_VERSION // @pest-mutate-ignore: InstanceOfToTrue
-            || ! is_array($document->settings ?? null)) {
+        $version = $document instanceof stdClass ? $document->version ?? null : null; // @pest-mutate-ignore: InstanceOfToTrue
+
+        if (! in_array($version, [self::FIRST_ARCHIVE_VERSION, self::ARCHIVE_VERSION], true) || ! is_array($document->settings ?? null)) {
             throw new InvalidArgumentException('The settings archive version or structure is invalid.');
+        }
+
+        if ($version === self::FIRST_ARCHIVE_VERSION) {
+            foreach ($document->settings as $row) {
+                if (! $row instanceof stdClass) {
+                    continue;
+                }
+
+                if (property_exists($row, 'organisation_id') || property_exists($row, 'value_version')) {
+                    throw new InvalidArgumentException('A settings archive row has unexpected fields.');
+                }
+
+                $row->organisation_id = null;
+                $row->value_version = 1;
+            }
         }
 
         return $document->settings;
@@ -130,7 +152,7 @@ final readonly class SettingsArchive
             $this->verifyForTransfer($settings, $definitions);
             $scope = $this->verification->scopeOf($settings);
             $group = $settings->group;
-            $groupIdentity = serialize([$scope->scope, $scope->id, $group]);
+            $groupIdentity = serialize([$scope->scope, $scope->id, $scope->organisationKey(), $group]);
             $key = $settings->key;
 
             if (isset($keys[$groupIdentity][$key])) {
@@ -191,7 +213,7 @@ final readonly class SettingsArchive
         }
 
         $fields = get_object_vars($input);
-        $required = ['scope', 'scope_id', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'created_at', 'updated_at'];
+        $required = ['scope', 'scope_id', 'organisation_id', 'group', 'key', 'value', 'encryption', 'value_version', 'revision', 'metadata', 'created_at', 'updated_at'];
 
         if (count($fields) !== count($required) || array_diff($required, array_keys($fields)) !== []) {
             throw new InvalidArgumentException('A settings archive row has unexpected fields.');
@@ -202,19 +224,22 @@ final readonly class SettingsArchive
         $group = $fields['group'];
         $key = $fields['key'];
         $encryption = $fields['encryption'];
+        $organisationId = $fields['organisation_id'];
 
         if (! is_string($scope) || ! is_string($scopeId) || ! is_string($group) || ! is_string($key)
-            || ($encryption !== null && ! is_string($encryption))) {
+            || ($encryption !== null && ! is_string($encryption)) || ($organisationId !== null && ! is_string($organisationId))) {
             throw new InvalidArgumentException('A settings archive row has invalid field types.');
         }
 
         return [
             'scope' => $scope,
             $scopeColumn => $scopeId,
+            'organisation_id' => $organisationId,
             'group' => $group,
             'key' => $key,
             'value' => $this->json($fields['value']),
             'encryption' => $encryption,
+            'value_version' => $this->valueVersion($fields['value_version']),
             'revision' => $this->revision($fields['revision']),
             'metadata' => $this->json($fields['metadata']),
             // The columns are non-null, but a version-1 archive taken from a beta database can
@@ -235,6 +260,18 @@ final readonly class SettingsArchive
     private function json(#[SensitiveParameter] mixed $value): ?string
     {
         return $value === null ? null : json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+    }
+
+    private function valueVersion(mixed $version): int
+    {
+        // Drivers may return the smallint as a numeric string.
+        $version = is_string($version) && ctype_digit($version) ? (int) $version : $version;
+
+        if (! is_int($version) || $version < 1 || $version > StorageIdentifier::MAX_VALUE_VERSION) {
+            throw new InvalidArgumentException('A settings archive value version is outside the storage range.');
+        }
+
+        return $version;
     }
 
     private function revision(mixed $revision): int

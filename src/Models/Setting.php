@@ -34,6 +34,14 @@ final class Setting extends Model
         return [...parent::getHidden(), 'id', 'value', 'metadata', 'updated_by'];
     }
 
+    /** The shape version of `value`; drivers may return the smallint as a numeric string. */
+    public function storedValueVersion(): int
+    {
+        $version = $this->getRawOriginal('value_version');
+
+        return is_numeric($version) ? (int) $version : 1;
+    }
+
     /** Database timestamps are stored without a timezone and always represent UTC. */
     protected function asDateTime($value): DateTimeInterface
     {

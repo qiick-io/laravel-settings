@@ -34,6 +34,7 @@ final readonly class SettingsTable
             ->useWritePdo()
             ->where('scope', $scope->scope)
             ->where($this->config->scopeIdColumn(), $scope->id)
+            ->where('organisation_key', $scope->organisationKey())
             ->where('group', $group);
     }
 

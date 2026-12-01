@@ -10,7 +10,6 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Database\SettingsTable;
-use Qiick\Settings\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
 use RuntimeException;
@@ -45,7 +44,8 @@ final readonly class SettingsExporter
      * public scope ID where one exists and null for another user's internal scope ID.
      * No lock is taken, no event is dispatched and neither the table nor the memo is
      * changed, and the memo is never read. Unknown public IDs are validated but unused: this package identifies
-     * settings by their natural key, not by a public UUID per row.
+     * settings by their natural key, not by a public UUID per row. With an organisation,
+     * only rows of that organisation (`organisation_id`) are exported.
      *
      * @param  list<string>  $publicIds
      * @return array{
@@ -53,8 +53,7 @@ final readonly class SettingsExporter
      *     'cache:settings': array{basis: 'observed', rows: list<never>},
      * }
      *
-     * @throws InvalidArgumentException when a public ID is not a UUID
-     * @throws OrganisationScopeUnsupportedException for an organisation-scoped request
+     * @throws InvalidArgumentException when a public ID or the organisation ID is not a UUID
      */
     public function export(
         #[SensitiveParameter] string $userId,
@@ -64,8 +63,8 @@ final readonly class SettingsExporter
     ): array {
         $this->validate($userPublicId, $publicIds);
 
-        if ($organisationId !== null) {
-            throw new OrganisationScopeUnsupportedException('Settings export does not support an organisation scope.');
+        if ($organisationId !== null && ! Str::isUuid($organisationId)) {
+            throw new InvalidArgumentException('The organisation ID must be a UUID.');
         }
 
         $publicId = strtolower($userPublicId);
@@ -73,11 +72,12 @@ final readonly class SettingsExporter
 
         try {
             $rows = $this->table->connection()->table(Setting::TABLE)
-                ->select('scope', $scopeColumn, 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
+                ->select('scope', $scopeColumn, 'organisation_id', 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
                 ->where(static function (Builder $query) use ($scopeColumn, $userId, $publicId): void {
                     $query->where('scope', 'user')->where($scopeColumn, $userId)
                         ->orWhere('updated_by', $publicId);
                 })
+                ->when($organisationId !== null, static fn (Builder $query): Builder => $query->where('organisation_id', strtolower((string) $organisationId)))
                 ->orderBy('scope')
                 ->orderBy('group')
                 ->orderBy('key')
@@ -101,6 +101,7 @@ final readonly class SettingsExporter
                 $settingsRows[] = [
                     'scope' => $this->scalar($row->scope),
                     'scope_id' => $this->publicScopeId($row->scope, $row->{$scopeColumn}),
+                    'organisation_id' => $this->scalar($row->organisation_id),
                     'group' => $this->scalar($row->group),
                     'key' => $this->scalar($row->key),
                     'updated_at' => $this->scalar($row->updated_at),
@@ -118,6 +119,7 @@ final readonly class SettingsExporter
                 'scope' => $this->scalar($row->scope),
                 // The stored user scope ID is internal; the public UUID identifies the owner.
                 'scope_id' => $publicId,
+                'organisation_id' => $this->scalar($row->organisation_id),
                 'group' => $this->scalar($row->group),
                 'key' => $this->scalar($row->key),
                 // Art. 15 discloses that the person has a secret, never its ciphertext.

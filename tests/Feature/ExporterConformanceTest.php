@@ -11,7 +11,6 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Erasure\ErasureReport;
-use Qiick\Settings\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\Settings\Erasure\SettingsEraser;
 use Qiick\Settings\Events\SubjectErasedEvent;
 use Qiick\Settings\Export\SettingsExporter;
@@ -129,6 +128,7 @@ it('X3: reduces rows the person authored elsewhere without exporting their value
             'created_at' => $timestamp, 'updated_at' => $timestamp,
         ],
     ]);
+    DB::table('settings')->where('key', 'authored_by_subject_org')->update(['organisation_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee']);
 
     $rows = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['settings']['rows'];
     $keys = array_column($rows, 'key');
@@ -140,14 +140,22 @@ it('X3: reduces rows the person authored elsewhere without exporting their value
         ->and($authored)->toBe([
             'scope' => 'instance',
             'scope_id' => '',
+
+            'organisation_id' => null,
+
             'group' => 'app',
+
             'key' => 'authored_by_subject',
             'updated_at' => $timestamp,
         ])
         ->and($organisationAuthored)->toBe([
             'scope' => 'organisation',
             'scope_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+
+            'organisation_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+
             'group' => 'app',
+
             'key' => 'authored_by_subject_org',
             'updated_at' => $timestamp,
         ]);
@@ -189,11 +197,19 @@ it('X5: returns JSON-encodable rows of scalar values and secret markers', functi
     }
 });
 
-it('X6: refuses unsupported scopes and invalid public identifiers', function (): void {
+it('X6: narrows to one organisation and refuses invalid identifiers', function (): void {
+    seedExporterSettings();
+    $organisation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    app(SettingsContract::class)->set(['profile' => ['person' => ['Ada at work']]], ScopeRef::of('user', exporterUserId(), $organisation));
     $exporter = app(SettingsExporter::class);
+    $organisationRows = $exporter->export(exporterUserId(), exporterPublicId(), organisationId: strtoupper($organisation))['settings']['rows'];
+    $allRows = $exporter->export(exporterUserId(), exporterPublicId())['settings']['rows'];
 
-    expect(fn () => $exporter->export(exporterUserId(), exporterPublicId(), organisationId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'))
-        ->toThrow(OrganisationScopeUnsupportedException::class)
+    expect(array_column($organisationRows, 'organisation_id'))->toBe([$organisation])
+        ->and(json_decode((string) $organisationRows[0]['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada at work']])
+        ->and(count($allRows))->toBe(count($organisationRows) + 2)
+        ->and(fn () => $exporter->export(exporterUserId(), exporterPublicId(), organisationId: 'not-a-uuid'))
+        ->toThrow(InvalidArgumentException::class)
         ->and(fn () => $exporter->export(exporterUserId(), 'not-a-uuid'))
         ->toThrow(InvalidArgumentException::class)
         ->and(fn () => $exporter->export(exporterUserId(), exporterPublicId(), [123]))
@@ -330,21 +346,33 @@ it('X10: reduces rows authored by the person outside their own scope to public f
     expect($authored)->toBe([
         'scope' => 'user',
         'scope_id' => null,
+
+        'organisation_id' => null,
+
         'group' => 'app',
+
         'key' => 'private_setting',
         'updated_at' => $timestamp,
     ])
         ->and($customScope)->toBe([
             'scope' => 'team',
             'scope_id' => null,
+
+            'organisation_id' => null,
+
             'group' => 'app',
+
             'key' => 'custom_scope_setting',
             'updated_at' => $timestamp,
         ])
         ->and($internalScope)->toBe([
             'scope' => 'team',
             'scope_id' => null,
+
+            'organisation_id' => null,
+
             'group' => 'app',
+
             'key' => 'internal_scope_setting',
             'updated_at' => $timestamp,
         ])

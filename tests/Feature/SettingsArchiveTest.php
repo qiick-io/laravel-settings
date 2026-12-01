@@ -69,10 +69,12 @@ function settingsArchiveRow(array $changes = []): array
     return array_replace([
         'scope' => 'instance',
         'scope_id' => '',
+        'organisation_id' => null,
         'group' => 'app',
         'key' => 'name',
         'value' => 'from archive',
         'encryption' => null,
+        'value_version' => 1,
         'revision' => 3,
         'metadata' => null,
         'created_at' => null,
@@ -98,7 +100,7 @@ it('round-trips JSON metadata timestamps and ciphertext without exposing row IDs
     $rows = collect($archive->settings)->keyBy('key');
     $token = $rows->get('token');
 
-    expect($archive->version)->toBe(1)
+    expect($archive->version)->toBe(2)
         ->and($output)->not->toContain('synthetic backup secret')
         ->and($rows->get('name')->value)->toBe($plain)
         ->and($rows->get('ratio')->value)->toBe(2.0)
@@ -134,7 +136,7 @@ it('round-trips JSON metadata timestamps and ciphertext without exposing row IDs
 it('validates a dry run and refuses to overwrite an existing settings table', function (): void {
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'already present']);
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow()]]);
 
     try {
         $this->artisan('settings:import', ['file' => $file, '--dry-run' => true])
@@ -158,7 +160,7 @@ it('writes the full backup document even in quiet mode', function (): void {
 
     expect(Artisan::call('settings:export', ['--quiet' => true], $output))->toBe(0);
     $document = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR);
-    expect($document['version'])->toBe(1)
+    expect($document['version'])->toBe(2)
         ->and($document['settings'][0]['value'])->toBe('stored value');
 });
 
@@ -177,7 +179,7 @@ it('diagnoses the first orphaned row without printing its key, scope identity or
 });
 
 it('validates every archived row before writing', function (array $changes): void {
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [
         settingsArchiveRow(),
         settingsArchiveRow(array_replace(['key' => 'token', 'value' => null], $changes)),
     ]]);
@@ -226,10 +228,11 @@ it('rejects malformed files and unsupported archive formats', function (mixed $d
 })->with([
     'malformed JSON' => ['{'],
     'nonobject document' => [[1, []]],
-    'unknown version' => [['version' => 2, 'settings' => []]],
-    'invalid rows' => [['version' => 1, 'settings' => false]],
-    'nonobject row' => [['version' => 1, 'settings' => [false]]],
-    'missing field' => [['version' => 1, 'settings' => [['scope' => 'instance']]]],
+    'version-1 row with version-2 fields' => [['version' => 1, 'settings' => [settingsArchiveRow()]]],
+    'unknown version' => [['version' => 3, 'settings' => []]],
+    'invalid rows' => [['version' => 2, 'settings' => false]],
+    'nonobject row' => [['version' => 2, 'settings' => [false]]],
+    'missing field' => [['version' => 2, 'settings' => [['scope' => 'instance']]]],
 ]);
 
 it('refuses transfer until ciphertext has been moved off a previous key', function (): void {
@@ -257,7 +260,7 @@ it('refuses transfer until ciphertext has been moved off a previous key', functi
 });
 
 it('restores the stored scope string and writes the legacy numeric column', function (): void {
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow(['scope' => 'user', 'scope_id' => '042'])]]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow(['scope' => 'user', 'scope_id' => '042'])]]);
     Schema::table('settings', fn ($table) => $table->renameColumn('scope_id', 'scope_ref'));
     Schema::table('settings', fn ($table) => $table->unsignedBigInteger('scope_id')->nullable());
     config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref', 'settings.columns.legacy_scope_id' => 'scope_id']);
@@ -274,7 +277,7 @@ it('restores the stored scope string and writes the legacy numeric column', func
 });
 
 it('restores a row whose archive predates the non-null timestamps with the restore time', function (): void {
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow()]]);
     Date::setTestNow('2026-12-01 10:00:00');
 
     try {
@@ -310,7 +313,7 @@ it('requires a readable archive file', function (): void {
 });
 
 it('names an unreadable archive file before trying to decode it', function (): void {
-    $file = settingsArchiveFile(['version' => 1, 'settings' => []]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => []]);
     chmod($file, 0000);
 
     try {
@@ -329,7 +332,7 @@ it('names an unreadable archive file before trying to decode it', function (): v
 
 it('does not resolve an encrypter while validating a plaintext archive', function (): void {
     config(['app.cipher' => null]);
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow()]]);
 
     try {
         $this->artisan('settings:import', ['file' => $file, '--dry-run' => true])
@@ -345,7 +348,7 @@ it('rolls back all inserted rows if a later chunk fails', function (): void {
         fn (int $id): array => settingsArchiveRow(['scope' => 'user', 'scope_id' => (string) $id]),
         range(1, 51),
     );
-    $file = settingsArchiveFile(['version' => 1, 'settings' => $rows]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => $rows]);
     $bindingCounts = [];
     DB::listen(function (QueryExecuted $query) use (&$bindingCounts): void {
         if (str_starts_with($query->sql, 'insert into ') && str_contains($query->sql, 'settings')) {
@@ -362,14 +365,14 @@ it('rolls back all inserted rows if a later chunk fails', function (): void {
             ->expectsOutput('Could not import the settings store.')
             ->doesntExpectOutputToContain('Synthetic')
             ->assertExitCode(1);
-        expect($bindingCounts)->toBe([500, 10])->and(DB::table('settings')->count())->toBe(0);
+        expect($bindingCounts)->toBe([600, 12])->and(DB::table('settings')->count())->toBe(0);
     } finally {
         unlink($file);
     }
 });
 
 it('checks every write lock before restoring an archive', function (): void {
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow()]]);
     DB::table('settings_write_locks')->where('id', 63)->delete();
 
     try {
@@ -383,7 +386,7 @@ it('checks every write lock before restoring an archive', function (): void {
 });
 
 it('invalidates empty group snapshots for every imported scope after commit', function (): void {
-    $file = settingsArchiveFile(['version' => 1, 'settings' => [
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [
         settingsArchiveRow(['revision' => 2147483647]),
         settingsArchiveRow(['scope' => 'project', 'value' => 'project value']),
         settingsArchiveRow(['group' => 'display', 'key' => 'ratio', 'value' => 2.5]),
@@ -417,7 +420,7 @@ it('keeps archive values out of validation exception traces even when PHP record
             'revision', 'malformed JSON' => settingsArchiveRow(['revision' => 0]),
         },
     ];
-    $document = ['version' => 1, 'settings' => $rows];
+    $document = ['version' => 2, 'settings' => $rows];
     $file = settingsArchiveFile($failure === 'malformed JSON' ? json_encode($document, JSON_THROW_ON_ERROR).',' : $document);
 
     try {
@@ -434,3 +437,20 @@ it('keeps archive values out of validation exception traces even when PHP record
         unlink($file);
     }
 })->with(['row shape', 'transfer verification', 'revision', 'malformed JSON']);
+
+it('restores a version-1 archive outside any organisation at value version 1', function (): void {
+    $row = settingsArchiveRow(['scope' => 'user', 'scope_id' => '042']);
+    unset($row['organisation_id'], $row['value_version']);
+    $file = settingsArchiveFile(['version' => 1, 'settings' => [$row]]);
+
+    try {
+        $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
+    } finally {
+        unlink($file);
+    }
+
+    $stored = DB::table('settings')->first();
+    expect($stored->organisation_id)->toBeNull()
+        ->and((int) $stored->value_version)->toBe(1)
+        ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
+});

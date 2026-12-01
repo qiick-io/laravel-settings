@@ -13,7 +13,6 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Erasure\ErasureReport;
-use Qiick\Settings\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\Settings\Erasure\SettingsEraser;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Events\SubjectErasedEvent;
@@ -67,6 +66,7 @@ it('classifies all package columns for fleet erasure', function (): void {
             'id' => 'other', 'scope' => 'other', 'scope_id' => 'personal', 'group' => 'other', 'key' => 'other',
             'value' => 'personal', 'encryption' => 'other', 'revision' => 'other', 'metadata' => 'personal',
             'updated_by' => 'personal', 'created_at' => 'other', 'updated_at' => 'other',
+            'organisation_id' => 'other', 'organisation_key' => 'other', 'value_version' => 'other',
         ],
         'settings_write_locks' => ['id' => 'other'],
     ];
@@ -152,25 +152,26 @@ it('nulls the person’s authorship of settings in other scopes and keeps the va
         ->and($eraser->erase('042', erasedSettingsUserPublicId(), $mode)->changed())->toBe(0);
 })->with(['delete', 'anonymise']);
 
-it('rejects organisation-only erasure before touching global user settings or memo', function (bool $isDryRun): void {
+it('erases only the person’s rows of one organisation and keeps their global and other-organisation settings', function (bool $isDryRun): void {
     $settings = app(SettingsContract::class);
-    $person = ScopeRef::of('user', '042');
-    $settings->set(['name' => 'global user settings'], $person);
-    expect($settings->string('name', $person))->toBe('global user settings');
+    $erasedOrganisation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    $otherOrganisation = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+    $global = ScopeRef::of('user', '042');
+    $inErased = ScopeRef::of('user', '042', $erasedOrganisation);
+    $inOther = ScopeRef::of('user', '042', $otherOrganisation);
+    $settings->set(['name' => 'global user settings'], $global);
+    $settings->set(['name' => 'erased organisation'], $inErased);
+    $settings->set(['name' => 'other organisation'], $inOther);
     Event::fake([SubjectErasedEvent::class]);
-    DB::enableQueryLog();
 
-    try {
-        expect(fn () => app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete', organisationId: erasedSettingsUserPublicId(), dryRun: $isDryRun))
-            ->toThrow(OrganisationScopeUnsupportedException::class, 'Settings erasure does not support an organisation scope.')
-            ->and($settings->string('name', $person))->toBe('global user settings')
-            ->and(DB::getQueryLog())->toBe([]);
-    } finally {
-        DB::disableQueryLog();
-        DB::flushQueryLog();
-    }
+    $report = app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete', organisationId: strtoupper($erasedOrganisation), dryRun: $isDryRun);
 
-    Event::assertNotDispatched(SubjectErasedEvent::class);
+    expect($report->stores['settings']['deleted'])->toBe(1)
+        ->and($settings->string('name', $inErased))->toBe($isDryRun ? 'erased organisation' : null)
+        ->and($settings->string('name', $global))->toBe('global user settings')
+        ->and($settings->string('name', $inOther))->toBe('other organisation')
+        ->and(fn () => app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete', organisationId: 'not-a-uuid'))
+        ->toThrow(InvalidArgumentException::class, 'The organisation ID must be a UUID.');
 })->with([false, true]);
 
 it('dispatches a zero report when the only memo entry is an empty group', function (): void {

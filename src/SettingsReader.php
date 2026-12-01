@@ -31,7 +31,7 @@ final readonly class SettingsReader
             throw new InvalidArgumentException("Setting {$key} cannot be read as {$type}.");
         }
 
-        return $this->typedValue($definition, $this->row($scope, $definition));
+        return $this->typedValue($definition, $this->resolvedRow($scope, $definition));
     }
 
     public function secret(string $key, ScopeRef $scope): ?Secret
@@ -42,7 +42,7 @@ final readonly class SettingsReader
             throw new InvalidArgumentException("Setting {$key} cannot be read as a secret.");
         }
 
-        $row = $this->row($scope, $definition);
+        $row = $this->resolvedRow($scope, $definition);
 
         if ($row === null || $row->value === null) {
             return null;
@@ -90,7 +90,8 @@ final readonly class SettingsReader
                 continue;
             }
 
-            $values[$definition->key] = $this->typedValue($definition, $row);
+            // An edit form edits this scope's own values; a plain read inherits when declared.
+            $values[$definition->key] = $this->typedValue($definition, $shouldIncludeSecretFlags ? $row : $this->resolvedRow($scope, $definition));
         }
 
         return array_replace($values, $flags);
@@ -116,13 +117,59 @@ final readonly class SettingsReader
         return $this->memo->rows($scope, $definition->group())->get($definition->key);
     }
 
+    /** The scope's own row, or for an inheriting definition the first enclosing scope that stores a value. */
+    private function resolvedRow(ScopeRef $scope, Definition $definition): ?Setting
+    {
+        $candidateScopes = $definition->shouldInherit() ? $this->inheritanceChain($scope) : [$scope];
+
+        foreach ($candidateScopes as $candidateScope) {
+            if (! in_array($candidateScope->scope, $definition->scopeNames(), true)) {
+                continue;
+            }
+
+            $row = $this->row($candidateScope, $definition);
+
+            if ($row !== null && $row->value !== null) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The scope, then its organisation (for a per-organisation scope), then the instance.
+     *
+     * @return list<ScopeRef>
+     */
+    private function inheritanceChain(ScopeRef $scope): array
+    {
+        $chain = [$scope];
+
+        if ($scope->organisationId !== null && $scope->scope !== 'organisation') {
+            $chain[] = ScopeRef::organisation($scope->organisationId);
+        }
+
+        if ($scope->scope !== 'instance') {
+            $chain[] = ScopeRef::instance();
+        }
+
+        return $chain;
+    }
+
     private function typedValue(Definition $definition, #[SensitiveParameter] ?Setting $row): mixed
     {
         if ($row === null || $row->value === null) {
             return $definition->defaultValue();
         }
 
-        $value = $definition->fromStoredValue($row->value);
+        try {
+            $value = $definition->fromStoredValue($definition->upcast($row->value, $row->storedValueVersion()));
+        } catch (SettingTypeMismatchException $exception) {
+            $this->reporter->report($exception);
+
+            return $definition->defaultValue();
+        }
 
         if ($row->encryption !== null || ! $definition->accepts($value)) {
             $this->reporter->report(new SettingTypeMismatchException("Stored setting {$definition->key} does not match its declared type."));
