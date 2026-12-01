@@ -7,6 +7,7 @@ namespace Qiick\Settings\Database;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Encryption\Encrypter;
+use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
@@ -250,10 +251,14 @@ final readonly class SettingsArchive
         return $revision;
     }
 
-    private function timestamp(mixed $value): ?string
+    /**
+     * The columns are non-null, but a version-1 archive written before 0.1.0 can carry
+     * null stamps; such a row is restored with the restore time so the archive still loads.
+     */
+    private function timestamp(mixed $value): string
     {
         if ($value === null) {
-            return null;
+            return Date::now('UTC')->toDateTimeString();
         }
 
         if (! is_string($value)) {

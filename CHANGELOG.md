@@ -15,11 +15,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
 - `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
 - `settings:check` fails when the `settings` table lacks `updated_by`.
-- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets with a null value and `secret: true`, and is covered by the X1–X11 conformance checks.
+- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `{"value": null, "secret": true}`, and is covered by the X1–X10 conformance checks.
 
 ### Changed
 
 - Require PHP 8.4 or later.
+- `settings.created_at` and `settings.updated_at` are non-null, folded into `create_settings_table`; recreate the database. An archive row with null stamps is restored with the restore time.
+- `settings.migrations.load` reads `SETTINGS_MIGRATIONS_LOAD` (default `true`).
+- `SettingsExporter` exports an own secret as `"value": {"value": null, "secret": true}` instead of a flat `secret` flag, reads durable data from the `settings` table only and lists `cache:settings` with no rows instead of reading the in-process memo. The internal `SettingsGroupMemo::exportScope()` is removed.
 
 - Renamed exceptions with a role suffix: `StaleSetting` → `StaleSettingException`, `UndecryptableSetting` → `UndecryptableSettingException`, `SettingTypeMismatch` → `SettingTypeMismatchException`.
 - Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.

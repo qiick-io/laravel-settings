@@ -16,7 +16,7 @@ The package identifies a setting by `(scope, scope_id, group, key)`. The bigint 
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
 | `updated_by` | string(36) | Nullable. Lowercase public UUID of the actor of the last write (from `SettingsActorResolverContract`); NULL for console, queue and system writes. Never an internal user key |
-| `created_at`, `updated_at` | dateTime | Nullable, UTC. No database default: the writer supplies `Date::now('UTC')` |
+| `created_at`, `updated_at` | dateTime | Required, UTC. No database default: the writer supplies `Date::now('UTC')`; an archive row without stamps is restored with the restore time |
 
 `settings_scope_unique` covers the natural key and its `(scope, scope_id, group)` prefix supports group lookups. On MySQL the table uses `utf8mb4_0900_bin` and on MariaDB `utf8mb4_nopad_bin`; both are NO PAD binary collations, so trailing spaces are part of the identity just as they are on PostgreSQL and SQLite. `utf8mb4_bin` is PAD SPACE and must not be used here. Scope IDs identify different owner types and have no foreign key. `settings_updated_by_index` serves `updated_by`, which has no foreign key either: the package does not own the users table.
 

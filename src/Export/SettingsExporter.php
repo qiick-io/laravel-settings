@@ -8,7 +8,6 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Erasure\OrganisationScopeUnsupportedException;
@@ -21,18 +20,19 @@ use SensitiveParameter;
  *
  * The two stores are the store names of `ErasureReport`: the `settings` table and the
  * in-process group memo (`cache:settings`). Both are `observed`, because this package
- * cannot tell whether an application or the person supplied a value. Rows in the
- * person's own user scope carry the full setting; rows they only authored in another
- * scope carry just the natural key and the last-write time, because the value can
- * belong to that scope's owner. Ciphertext never leaves the package: an own secret is
- * disclosed as a row with a null value and `secret: true`.
+ * cannot tell whether an application or the person supplied a value. Durable data comes
+ * from the table only: the memo is a per-process copy of committed rows, so the export
+ * never reads it and lists `cache:settings` empty to keep the eraser's store names (F37).
+ * Rows in the person's own user scope carry the full setting; rows they only authored in
+ * another scope carry just the natural key and the last-write time, because the value
+ * can belong to that scope's owner. Ciphertext never leaves the package: an own secret's
+ * value is disclosed as `{"value": null, "secret": true}`.
  */
 final readonly class SettingsExporter
 {
     public function __construct(
         private SettingsConfig $config,
         private SettingsTable $table,
-        private SettingsGroupMemo $memo,
     ) {}
 
     /**
@@ -42,13 +42,13 @@ final readonly class SettingsExporter
      * ID; another owner's rows are reduced to the natural key and `updated_at`, with a
      * public scope ID where one exists and null for another user's internal scope ID.
      * No lock is taken, no event is dispatched and neither the table nor the memo is
-     * changed. Unknown public IDs are validated but unused: this package identifies
+     * changed, and the memo is never read. Unknown public IDs are validated but unused: this package identifies
      * settings by their natural key, not by a public UUID per row.
      *
      * @param  list<string>  $publicIds
      * @return array{
-     *     settings: array{basis: 'observed', rows: list<array<string, scalar|null>>},
-     *     'cache:settings': array{basis: 'observed', rows: list<array<string, scalar|null>>},
+     *     settings: array{basis: 'observed', rows: list<array<string, scalar|array{value: null, secret: true}|null>>},
+     *     'cache:settings': array{basis: 'observed', rows: list<never>},
      * }
      *
      * @throws InvalidArgumentException when a public ID is not a UUID
@@ -115,8 +115,7 @@ final readonly class SettingsExporter
                 'group' => $this->scalar($row->group),
                 'key' => $this->scalar($row->key),
                 // Art. 15 discloses that the person has a secret, never its ciphertext.
-                'secret' => $isSecret,
-                'value' => $isSecret ? null : $this->scalar($row->value),
+                'value' => $isSecret ? ['value' => null, 'secret' => true] : $this->scalar($row->value),
                 'metadata' => $this->scalar($row->metadata),
                 'revision' => $this->scalar($row->revision),
                 'created_at' => $this->scalar($row->created_at),
@@ -131,7 +130,7 @@ final readonly class SettingsExporter
 
         return [
             'settings' => ['basis' => 'observed', 'rows' => $settingsRows],
-            'cache:settings' => ['basis' => 'observed', 'rows' => $this->memo->exportScope('user', $userId)],
+            'cache:settings' => ['basis' => 'observed', 'rows' => []],
         ];
     }
 

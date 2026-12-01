@@ -89,6 +89,18 @@ it('loads the shipped migration option before boot', function (): void {
     expect(config('settings.migrations.load'))->toBeTrue();
 });
 
+it('reads the migration option from SETTINGS_MIGRATIONS_LOAD', function (): void {
+    putenv('SETTINGS_MIGRATIONS_LOAD=false');
+
+    try {
+        $shippedConfig = require dirname(__DIR__, 2).'/config/settings.php';
+    } finally {
+        putenv('SETTINGS_MIGRATIONS_LOAD');
+    }
+
+    expect($shippedConfig['migrations']['load'])->toBeFalse();
+});
+
 it('reports the invalid configuration key without printing its value', function (): void {
     config(['settings.migrations.load' => 'sensitive typo']);
 

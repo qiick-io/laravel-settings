@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Qiick\Settings\Contracts\SettingsContract;
@@ -166,6 +167,7 @@ it('diagnoses the first orphaned row without printing its key, scope identity or
     $rowId = DB::table('settings')->insertGetId([
         'scope' => 'user', 'scope_id' => 'synthetic-private-id', 'group' => 'app',
         'key' => 'synthetic-retired-key', 'value' => '"synthetic plaintext"',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $this->artisan('settings:export')
@@ -267,6 +269,21 @@ it('restores the stored scope string and writes the legacy numeric column', func
             ->and((int) $row->scope_id)->toBe(42)
             ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
     } finally {
+        unlink($file);
+    }
+});
+
+it('restores a row whose archive predates the non-null timestamps with the restore time', function (): void {
+    $file = settingsArchiveFile(['version' => 1, 'settings' => [settingsArchiveRow()]]);
+    Date::setTestNow('2026-12-01 10:00:00');
+
+    try {
+        $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
+        $row = DB::table('settings')->first();
+        expect($row->created_at)->toBe('2026-12-01 10:00:00')
+            ->and($row->updated_at)->toBe('2026-12-01 10:00:00');
+    } finally {
+        Date::setTestNow();
         unlink($file);
     }
 });

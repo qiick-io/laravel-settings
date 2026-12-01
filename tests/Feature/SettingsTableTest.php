@@ -25,17 +25,20 @@ it('creates the settings columns and named natural-key indexes', function (): vo
         ->and($indexes['settings_updated_by_index']['columns'])->toBe(['updated_by'])
         ->and($indexes)->not->toHaveKey('settings_scope_group_index');
 
-    foreach (['id', 'scope', 'scope_id', 'group', 'key', 'revision'] as $column) {
+    foreach (['id', 'scope', 'scope_id', 'group', 'key', 'revision', 'created_at', 'updated_at'] as $column) {
         expect($columns[$column]['nullable'])->toBeFalse();
     }
 
-    foreach (['value', 'encryption', 'metadata', 'updated_by', 'created_at', 'updated_at'] as $column) {
+    foreach (['value', 'encryption', 'metadata', 'updated_by'] as $column) {
         expect($columns[$column]['nullable'])->toBeTrue();
     }
 });
 
 it('supplies the instance scope and initial revision defaults', function (): void {
-    $id = DB::table('settings')->insertGetId(['scope' => 'instance', 'group' => 'app', 'key' => 'enabled']);
+    $timestamp = '2026-12-01 00:00:00';
+    $id = DB::table('settings')->insertGetId([
+        'scope' => 'instance', 'group' => 'app', 'key' => 'enabled', 'created_at' => $timestamp, 'updated_at' => $timestamp,
+    ]);
     $row = DB::table('settings')->find($id);
 
     expect($id)->toBeGreaterThan(0)
@@ -43,14 +46,21 @@ it('supplies the instance scope and initial revision defaults', function (): voi
         ->and($row->revision)->toEqual(1)
         ->and($row->value)->toBeNull()
         ->and($row->encryption)->toBeNull()
-        ->and($row->metadata)->toBeNull()
-        ->and($row->created_at)->toBeNull()
-        ->and($row->updated_at)->toBeNull();
+        ->and($row->metadata)->toBeNull();
+});
+
+it('rejects a row without the writer-supplied timestamps', function (): void {
+    try {
+        DB::table('settings')->insert(['scope' => 'instance', 'group' => 'app', 'key' => 'enabled']);
+        test()->fail('A row without created_at and updated_at must fail.');
+    } catch (QueryException $exception) {
+        expect((string) $exception->getCode())->toBeIn(['23000', '23502', 'HY000']);
+    }
 });
 
 it('rejects a null scope ID', function (): void {
     try {
-        DB::table('settings')->insert(['scope' => 'instance', 'scope_id' => null, 'group' => 'app', 'key' => 'enabled']);
+        DB::table('settings')->insert(['scope' => 'instance', 'scope_id' => null, 'group' => 'app', 'key' => 'enabled', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
         test()->fail('An explicit NULL scope ID must fail.');
     } catch (QueryException $exception) {
         expect((string) $exception->getCode())->toBeIn(['23000', '23502']);
@@ -58,14 +68,14 @@ it('rejects a null scope ID', function (): void {
 });
 
 it('rejects a duplicate instance setting through the unique constraint', function (): void {
-    $setting = ['scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'enabled'];
+    $setting = ['scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'enabled', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'];
     DB::table('settings')->insert($setting);
 
     expect(fn () => DB::table('settings')->insert($setting))->toThrow(UniqueConstraintViolationException::class);
 });
 
 it('distinguishes every case-sensitive part of the natural key', function (): void {
-    $setting = ['scope' => 'user', 'scope_id' => 'example', 'group' => 'app', 'key' => 'enabled'];
+    $setting = ['scope' => 'user', 'scope_id' => 'example', 'group' => 'app', 'key' => 'enabled', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'];
 
     DB::table('settings')->insert([
         $setting,
@@ -79,7 +89,7 @@ it('distinguishes every case-sensitive part of the natural key', function (): vo
 });
 
 it('treats trailing spaces as part of every natural-key column on every engine', function (): void {
-    $setting = ['scope' => 'user', 'scope_id' => 'example', 'group' => 'app', 'key' => 'enabled'];
+    $setting = ['scope' => 'user', 'scope_id' => 'example', 'group' => 'app', 'key' => 'enabled', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'];
 
     DB::table('settings')->insert([
         $setting,

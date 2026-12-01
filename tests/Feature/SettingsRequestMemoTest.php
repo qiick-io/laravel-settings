@@ -55,7 +55,7 @@ it('loads each group once per request without accessing the Laravel cache', func
 });
 
 it('uses an existing value as soon as a new request starts with its key declared', function (): void {
-    DB::table('settings')->insert(['scope' => 'instance', 'group' => 'app', 'key' => 'banner', 'value' => '"stored"']);
+    DB::table('settings')->insert(['scope' => 'instance', 'group' => 'app', 'key' => 'banner', 'value' => '"stored"', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
     expect(app(SettingsContract::class)->all('app'))->toBe(['name' => null]);
 
     app()->forgetScopedInstances();
@@ -153,6 +153,7 @@ it('keeps invalid secret rows out of the memo', function (?string $encryption, s
     app(SettingsContract::class)->set(['name' => 'public row before the invalid secret']);
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => $value, 'encryption' => $encryption,
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $memo = app(SettingsGroupMemo::class);
@@ -169,6 +170,7 @@ it('keeps encrypted strings missing their encryption marker out of the memo', fu
     $ciphertext = app(StringEncrypter::class)->encryptString('synthetic unmarked secret');
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => json_encode($ciphertext, JSON_THROW_ON_ERROR),
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $memo = app(SettingsGroupMemo::class);
@@ -183,6 +185,7 @@ it('memoizes declared values once despite undeclared, misgrouped or mis-scoped r
     $settings->set(['name' => 'kept'], $scope);
     DB::table('settings')->insert([
         'scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => $key, 'value' => '"synthetic ignored value"',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
     DB::enableQueryLog();
 

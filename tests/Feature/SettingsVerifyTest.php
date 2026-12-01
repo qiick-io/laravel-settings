@@ -39,8 +39,8 @@ it('verifies declared rows, encrypted values and cleared secrets', function (): 
 
 it('fails verification for rows that cannot round-trip through the declared settings API', function (string $policy): void {
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => $policy, 'encryption' => null],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'name', 'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR), 'encryption' => 'laravel-v1'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => $policy, 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'name', 'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR), 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -50,9 +50,9 @@ it('fails verification for rows that cannot round-trip through the declared sett
 
 it('fails verification without printing stored values or undeclared identifiers', function (): void {
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => '"synthetic plaintext"', 'encryption' => null],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'secondary', 'value' => '"synthetic invalid ciphertext"', 'encryption' => 'laravel-v1'],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'synthetic undeclared identifier', 'value' => null, 'encryption' => null],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => '"synthetic plaintext"', 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'secondary', 'value' => '"synthetic invalid ciphertext"', 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'synthetic undeclared identifier', 'value' => null, 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -63,9 +63,9 @@ it('fails verification without printing stored values or undeclared identifiers'
 
 it('fails verification if the row uses a different group or an unauthorized scope', function (): void {
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'scope_id' => '', 'group' => 'other', 'key' => 'name', 'value' => null],
-        ['scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null],
-        ['scope' => 'instance', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null],
+        ['scope' => 'instance', 'scope_id' => '', 'group' => 'other', 'key' => 'name', 'value' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -87,6 +87,7 @@ it('rejects a single encrypted row with an unsupported algorithm', function (): 
         'scope' => 'instance', 'group' => 'app', 'key' => 'token',
         'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR),
         'encryption' => 'future-v2',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $this->artisan('settings:verify')

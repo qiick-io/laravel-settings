@@ -99,7 +99,7 @@ it('X2: exports the person\'s own rows with a public scope ID and no internal ID
         ->and($profile['scope'])->toBe('user')
         ->and($profile['scope_id'])->toBe(exporterPublicId())
         ->and($profile['group'])->toBe('app')
-        ->and($profile['secret'])->toBeFalse()
+        ->and($profile)->not->toHaveKey('secret')
         ->and(json_decode((string) $profile['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada']])
         ->and(json_decode((string) $profile['metadata'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => exporterPublicId()])
         ->and($profile['revision'])->toBe(1)
@@ -153,7 +153,7 @@ it('X3: reduces rows the person authored elsewhere without exporting their value
         ]);
 });
 
-it('X4: reads the memo and changes neither the table nor the memo', function (): void {
+it('X4: lists the memo store empty without reading it and changes nothing', function (): void {
     seedExporterSettings();
 
     $memo = app(SettingsGroupMemo::class);
@@ -161,20 +161,18 @@ it('X4: reads the memo and changes neither the table nor the memo', function ():
     $before = DB::table('settings')->orderBy('id')->get()->toArray();
     Event::fake([SubjectErasedEvent::class]);
 
-    $rows = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['cache:settings']['rows'];
+    $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
 
-    expect($rows)->toHaveCount(1)
-        ->and($rows[0]['group'])->toBe('app')
-        ->and($rows[0]['key'])->toBe('profile')
-        // MySQL's JSON column returns whitespace-normalised text; compare the value, not its bytes.
-        ->and(json_decode((string) $rows[0]['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada']])
+    // The memo holds a copy of the profile row, but durable data comes from the table only.
+    expect($memoCount)->toBeGreaterThan(0)
+        ->and($export['cache:settings'])->toBe(['basis' => 'observed', 'rows' => []])
         ->and(DB::table('settings')->orderBy('id')->get()->toArray())->toEqual($before)
         ->and($memo->countScope('user', exporterUserId()))->toBe($memoCount);
 
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
 
-it('X5: returns JSON-encodable rows of scalar values', function (): void {
+it('X5: returns JSON-encodable rows of scalar values and secret markers', function (): void {
     seedExporterSettings();
 
     $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
@@ -185,7 +183,7 @@ it('X5: returns JSON-encodable rows of scalar values', function (): void {
     foreach ($export as $store) {
         foreach ($store['rows'] as $row) {
             foreach ($row as $value) {
-                expect(is_scalar($value) || $value === null)->toBeTrue();
+                expect(is_scalar($value) || $value === null || $value === ['value' => null, 'secret' => true])->toBeTrue();
             }
         }
     }
@@ -204,45 +202,7 @@ it('X6: refuses unsupported scopes and invalid public identifiers', function ():
         ->toThrow(InvalidArgumentException::class);
 });
 
-it('X7: memo export sorts groups and keys, skips secrets and keeps numeric identifiers as strings', function (): void {
-    $scope = ScopeRef::of('user', exporterUserId());
-
-    auth()->guard()->setUser(new GenericUser([
-        'id' => exporterUserId(),
-        'public_id' => exporterPublicId(),
-    ]));
-
-    $settings = app(SettingsContract::class);
-    $settings->set([
-        'alpha' => ['a' => 1],
-        'zulu' => ['z' => 2],
-        '0' => ['zero' => true],
-        'aaa_secret' => 'top-secret',
-    ], $scope);
-    $settings->array('alpha', $scope);
-    $settings->array('zulu', $scope);
-    $settings->array('0', $scope);
-    $settings->secret('aaa_secret', $scope);
-
-    auth()->forgetGuards();
-
-    // MySQL's JSON column returns whitespace-normalised text; compare the values, not their bytes.
-    $exportedRows = array_map(
-        static fn (array $row): array => [
-            ...$row,
-            'value' => json_decode((string) $row['value'], true, 512, JSON_THROW_ON_ERROR),
-        ],
-        app(SettingsGroupMemo::class)->exportScope('user', exporterUserId()),
-    );
-
-    expect($exportedRows)->toBe([
-        ['group' => '0', 'key' => '0', 'value' => ['zero' => true]],
-        ['group' => 'alpha', 'key' => 'alpha', 'value' => ['a' => 1]],
-        ['group' => 'zeta', 'key' => 'zulu', 'value' => ['z' => 2]],
-    ]);
-});
-
-it('X8: normalises an uppercase public UUID before matching authors', function (): void {
+it('X7: normalises an uppercase public UUID before matching authors', function (): void {
     seedExporterSettings();
 
     $rows = app(SettingsExporter::class)->export(exporterUserId(), strtoupper(exporterPublicId()))['settings']['rows'];
@@ -252,7 +212,7 @@ it('X8: normalises an uppercase public UUID before matching authors', function (
         ->and($rows[0]['updated_by'])->toBe(exporterPublicId());
 });
 
-it('X9: discloses own secrets without ciphertext and never emits another person\'s authorship', function (): void {
+it('X8: discloses own secrets without ciphertext and never emits another person\'s authorship', function (): void {
     $scope = ScopeRef::of('user', exporterUserId());
     $otherPublicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     $timestamp = '2026-11-30 00:00:00';
@@ -281,15 +241,15 @@ it('X9: discloses own secrets without ciphertext and never emits another person\
     $otherAuthor = collect($rows)->firstWhere('key', 'other_author');
 
     expect(array_column($rows, 'key'))->toBe(['aaa_secret', 'other_author', 'profile', 'token'])
-        ->and($token['secret'])->toBeTrue()
-        ->and($token['value'])->toBeNull()
+        ->and($token)->not->toHaveKey('secret')
+        ->and($token['value'])->toBe(['value' => null, 'secret' => true])
         ->and($token['metadata'])->toBeString()
         ->and($token)->not->toHaveKey('encryption')
         ->and($otherAuthor['updated_by'])->toBeNull()
         ->and($otherAuthor['scope_id'])->toBe(exporterPublicId());
 });
 
-it('X10: accepts other validated public IDs without exporting another person\'s scope', function (): void {
+it('X9: accepts other validated public IDs without exporting another person\'s scope', function (): void {
     seedExporterSettings();
 
     DB::table('settings')->insert([
@@ -307,7 +267,7 @@ it('X10: accepts other validated public IDs without exporting another person\'s 
     expect(array_column($rows, 'key'))->toBe(['profile', 'token']);
 });
 
-it('X11: reduces rows authored by the person outside their own scope to public fields', function (): void {
+it('X10: reduces rows authored by the person outside their own scope to public fields', function (): void {
     seedExporterSettings();
     $timestamp = '2026-11-30 00:00:00';
     $customScopeId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
