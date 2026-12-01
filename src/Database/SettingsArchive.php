@@ -220,8 +220,10 @@ final readonly class SettingsArchive
             'encryption' => $encryption,
             'revision' => $this->revision($fields['revision']),
             'metadata' => $this->json($fields['metadata']),
-            'created_at' => $this->timestamp($fields['created_at']),
-            'updated_at' => $this->timestamp($fields['updated_at']),
+            // The columns are non-null, but a version-1 archive taken from a beta database can
+            // carry null stamps; such a row is restored with the restore time so it still loads.
+            'created_at' => $this->timestamp($fields['created_at']) ?? Date::now('UTC')->toDateTimeString(),
+            'updated_at' => $this->timestamp($fields['updated_at']) ?? Date::now('UTC')->toDateTimeString(),
         ];
     }
 
@@ -251,14 +253,11 @@ final readonly class SettingsArchive
         return $revision;
     }
 
-    /**
-     * The columns are non-null, but a version-1 archive written before 0.1.0 can carry
-     * null stamps; such a row is restored with the restore time so the archive still loads.
-     */
-    private function timestamp(mixed $value): string
+    /** Export keeps a beta database's null stamp as null: only a restore fills it. */
+    private function timestamp(mixed $value): ?string
     {
         if ($value === null) {
-            return Date::now('UTC')->toDateTimeString();
+            return null;
         }
 
         if (! is_string($value)) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Qiick\Settings\Laravel;
 
+use Illuminate\Support\Arr;
 use Illuminate\Support\ServiceProvider;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
@@ -39,9 +40,32 @@ final class SettingsServiceProvider extends ServiceProvider
         $this->registerCommands();
     }
 
+    /**
+     * Merge the shipped config key by key (F1). Laravel's merge is shallow, so an older
+     * published copy with `'migrations' => []` would hide the shipped, env-resolved
+     * `load` default; every missing nested key takes the shipped value instead. A
+     * published section that is not an array is left alone for validation to report.
+     */
     private function registerConfiguration(): void
     {
-        $this->mergeConfigFrom(dirname(__DIR__, 2).'/config/settings.php', 'settings');
+        if ($this->app->configurationIsCached()) {
+            return;
+        }
+
+        $config = $this->app->make('config');
+        /** @var array<string, array<string, mixed>> $shippedOptions the package's own config file */
+        $shippedOptions = require dirname(__DIR__, 2).'/config/settings.php';
+
+        foreach (Arr::dot($shippedOptions) as $key => $shippedValue) {
+            $section = strtok($key, '.');
+
+            if ($config->has("settings.{$key}")
+                || ($config->has("settings.{$section}") && ! is_array($config->get("settings.{$section}")))) {
+                continue;
+            }
+
+            $config->set("settings.{$key}", $shippedValue);
+        }
     }
 
     private function registerRegistries(): void

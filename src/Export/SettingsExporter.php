@@ -12,6 +12,7 @@ use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Erasure\OrganisationScopeUnsupportedException;
 use Qiick\Settings\Models\Setting;
+use Qiick\Settings\Support\DefinitionRegistry;
 use RuntimeException;
 use SensitiveParameter;
 
@@ -33,6 +34,7 @@ final readonly class SettingsExporter
     public function __construct(
         private SettingsConfig $config,
         private SettingsTable $table,
+        private DefinitionRegistry $definitions,
     ) {}
 
     /**
@@ -86,6 +88,7 @@ final readonly class SettingsExporter
         }
 
         $settingsRows = [];
+        $definitions = $this->definitions->definitions();
 
         foreach ($rows as $row) {
             $isOwnScope = $row->scope === 'user'
@@ -106,7 +109,10 @@ final readonly class SettingsExporter
                 continue;
             }
 
-            $isSecret = $row->encryption !== null;
+            $definition = is_string($row->key) ? $definitions[$row->key] ?? null : null;
+            // Fail closed: a declared secret stored without its marker (a legacy or backfilled
+            // row) is still a secret, and the marker alone is enough for an undeclared key.
+            $isSecret = $row->encryption !== null || $definition?->isSecret() === true;
 
             $settingsRows[] = [
                 'scope' => $this->scalar($row->scope),
@@ -116,7 +122,8 @@ final readonly class SettingsExporter
                 'key' => $this->scalar($row->key),
                 // Art. 15 discloses that the person has a secret, never its ciphertext.
                 'value' => $isSecret ? ['value' => null, 'secret' => true] : $this->scalar($row->value),
-                'metadata' => $this->scalar($row->metadata),
+                // Product metadata on a secret row can hold a digest or other derived material.
+                'metadata' => $isSecret ? null : $this->scalar($row->metadata),
                 'revision' => $this->scalar($row->revision),
                 'created_at' => $this->scalar($row->created_at),
                 'updated_at' => $this->scalar($row->updated_at),

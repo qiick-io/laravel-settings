@@ -288,6 +288,21 @@ it('restores a row whose archive predates the non-null timestamps with the resto
     }
 });
 
+it('keeps a beta database\'s null stamps as null in the archive, so a restore fills them', function (): void {
+    Schema::table('settings', function ($table): void {
+        $table->dateTime('created_at')->nullable()->change();
+        $table->dateTime('updated_at')->nullable()->change();
+    });
+    app(SettingsContract::class)->set(['name' => 'beta']);
+    DB::table('settings')->where('key', 'name')->update(['created_at' => null, 'updated_at' => '2026-11-25 11:00:00']);
+
+    expect(Artisan::call('settings:export'))->toBe(0);
+    $row = json_decode(Artisan::output(), flags: JSON_THROW_ON_ERROR)->settings[0];
+
+    expect($row->created_at)->toBeNull()
+        ->and($row->updated_at)->toBe('2026-11-25 11:00:00');
+});
+
 it('requires a readable archive file', function (): void {
     $this->artisan('settings:import', ['file' => sys_get_temp_dir()])
         ->expectsOutput('The settings archive is invalid or incompatible.')

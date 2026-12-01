@@ -243,10 +243,40 @@ it('X8: discloses own secrets without ciphertext and never emits another person\
     expect(array_column($rows, 'key'))->toBe(['aaa_secret', 'other_author', 'profile', 'token'])
         ->and($token)->not->toHaveKey('secret')
         ->and($token['value'])->toBe(['value' => null, 'secret' => true])
-        ->and($token['metadata'])->toBeString()
+        ->and($token['metadata'])->toBeNull()
         ->and($token)->not->toHaveKey('encryption')
         ->and($otherAuthor['updated_by'])->toBeNull()
         ->and($otherAuthor['scope_id'])->toBe(exporterPublicId());
+});
+
+it('X11: exports a declared secret stored without its marker as a secret, never in plaintext', function (): void {
+    $timestamp = '2026-12-01 00:00:00';
+    DB::table('settings')->insert([
+        'scope' => 'user', 'scope_id' => exporterUserId(), 'group' => 'credentials', 'key' => 'token',
+        'value' => '"legacy-plaintext-secret"', 'encryption' => null, 'revision' => 1,
+        'metadata' => '{"token_digest":"synthetic-digest"}',
+        'created_at' => $timestamp, 'updated_at' => $timestamp,
+    ]);
+
+    $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
+    $json = json_encode($export, JSON_THROW_ON_ERROR);
+    $token = collect($export['settings']['rows'])->firstWhere('key', 'token');
+
+    expect($token['value'])->toBe(['value' => null, 'secret' => true])
+        ->and($token['metadata'])->toBeNull()
+        ->and($json)->not->toContain('legacy-plaintext-secret')
+        ->and($json)->not->toContain('synthetic-digest');
+});
+
+it('X12: omits product metadata from a marked secret row, so a digest cannot leak', function (): void {
+    seedExporterSettings();
+    DB::table('settings')->where('key', 'token')->update(['metadata' => '{"token_digest":"synthetic-digest"}']);
+
+    $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
+    $profile = collect($export['settings']['rows'])->firstWhere('key', 'profile');
+
+    expect(json_encode($export, JSON_THROW_ON_ERROR))->not->toContain('synthetic-digest')
+        ->and($profile['metadata'])->toBeString();
 });
 
 it('X9: accepts other validated public IDs without exporting another person\'s scope', function (): void {
