@@ -17,7 +17,7 @@ final class StorageIdentifier
 
     public const int MAX_KEY_LENGTH = 191; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    public const int MAX_ENCRYPTION_DRIVER_LENGTH = 16; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+    public const int MAX_ENCRYPTION_DRIVER_LENGTH = 64; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public const int MAX_PUBLIC_ID_LENGTH = 36; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 

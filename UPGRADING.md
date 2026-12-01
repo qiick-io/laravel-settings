@@ -28,6 +28,8 @@ Published config files need no change: the shipped defaults are plain literals o
 
 ## 0.1.0-beta.2 to the next release
 
+- **Versioned secret encryption.** New secrets carry `encryption = v2:<cipher>:<key id>` instead of `laravel-v1`, and the column is `string(64)` (was 16) in `create_settings_table`: recreate the database. Existing `laravel-v1` rows keep reading; `php artisan settings:reencrypt --dry-run`, then `settings:reencrypt`, moves them to the new marker. Key and cipher rotation steps: README, "Encryption format and key rotation".
+
 The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database. Recreate the database (`php artisan migrate:fresh`) before the stable release; do not add a product migration for changes made to a create migration before 1.0. Back up settings with `settings:export` first if they must survive; archives do not carry `updated_by`.
 
 The same create migration now uses NO PAD binary collations on MySQL (`utf8mb4_0900_bin`) and MariaDB (`utf8mb4_nopad_bin`), and stores `created_at` and `updated_at` as non-null `dateTime` with no database default. Package writers always set both; a product that inserts into `settings` directly must set them in UTC. An archive taken from a beta database can carry null stamps: `settings:import` restores those rows with the restore time. A beta database created with `utf8mb4_bin` or `TIMESTAMP` columns must be recreated; an in-place collation change would silently change uniqueness behaviour and a `TIMESTAMP` conversion would carry the server's time zone. Deleting and re-adding columns is not a supported upgrade path before 1.0.

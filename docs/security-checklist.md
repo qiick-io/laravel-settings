@@ -10,6 +10,6 @@
 | S6 | A new request or job sees changes committed by another process. | `SettingsMemoProcessTest` | Covered |
 | S7 | Rollback preserves the last committed memoized value. | `SettingsRequestMemoTest` | Covered |
 | S8 | An outdated revision prevents a lost update. | `SettingsRuntimeTest`, `SettingsWriteRaceTest` | Covered |
-| S9 | Previous keys keep secrets readable during rotation until re-encryption completes. | `SettingsRuntimeTest`, `SettingsReencryptTest`, `SettingsArchiveTest` | Covered |
+| S9 | Previous keys keep secrets readable during rotation until re-encryption completes. | `SettingsRuntimeTest`, `SettingsReencryptTest`, `SettingsArchiveTest`, `SecretEnvelopeTest` | Covered |
 | S10 | Undecryptable secrets fail closed. | `SecretTest`, `SettingsRuntimeTest` | Covered |
 | F1 | Older published config receives defaults and invalid options fail at boot with the key name. | `SettingsCheckTest` | Covered |

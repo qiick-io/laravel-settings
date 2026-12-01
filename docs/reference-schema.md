@@ -12,7 +12,7 @@ The package identifies a setting by `(scope, scope_id, group, key)`. The bigint 
 | `group` | string(64) | Required |
 | `key` | string(191) | Required |
 | `value` | JSON | Nullable. Secrets store ciphertext as a JSON string |
-| `encryption` | string(16) | Nullable. `laravel-v1` identifies Laravel-encrypted values |
+| `encryption` | string(64) | Nullable. `v2:<cipher>:<key id>` names the cipher and key fingerprint; `laravel-v1` is a legacy bare Laravel payload |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
 | `updated_by` | string(36) | Nullable. Lowercase public UUID of the actor of the last write (from `SettingsActorResolverContract`); NULL for console, queue and system writes. Never an internal user key |

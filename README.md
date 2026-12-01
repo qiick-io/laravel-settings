@@ -79,7 +79,19 @@ Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's er
 
 ## Maintenance commands
 
-`settings:verify` checks declared keys, scopes and stored encryption. During key rotation, put the old key in Laravel's `APP_PREVIOUS_KEYS`. Use `settings:reencrypt --dry-run` to count rows that use a previous key, then run `settings:reencrypt` to update them.
+`settings:verify` checks declared keys, scopes and stored encryption.
+
+### Encryption format and key rotation
+
+A secret's `encryption` column names its format: `v2:<cipher>:<key id>`, where `<cipher>` is the `app.cipher` it was written with and `<key id>` a 16-hex one-way fingerprint of the `APP_KEY` that wrote it. Reads take that key from `APP_KEY` / `APP_PREVIOUS_KEYS` and that cipher, so a key rotation or an `app.cipher` change keeps every row readable without a table migration. Rows written before this format carry `laravel-v1`, a bare Laravel payload read with the current `app.cipher`, `APP_KEY` and `APP_PREVIOUS_KEYS`. Any other marker, an unsupported cipher or a key id no configured key matches fails closed (`UndecryptableSettingException`).
+
+To rotate `APP_KEY`:
+
+1. Move the old key into `APP_PREVIOUS_KEYS`, set the new `APP_KEY` and deploy. New writes use the new key; old rows still read.
+2. `php artisan settings:reencrypt --dry-run` counts rows under a previous key, an old cipher or `laravel-v1`; `php artisan settings:reencrypt` moves them to the current marker under the group write lock. It exits non-zero, without printing a value, when a row cannot be read.
+3. Run `settings:verify`, and once a dry run reports `0` rows, remove the old key from `APP_PREVIOUS_KEYS`. Keep that key with any export or database backup taken before step 2: restoring it needs the key it was encrypted with.
+
+To change `app.cipher`, run `settings:reencrypt` first so no `laravel-v1` row is left (it names no cipher and is read with the current one), then change the cipher (with a key of the length it needs, keeping the old key in `APP_PREVIOUS_KEYS` if it changes) and run `settings:reencrypt` again. A later format version ships as a reader first and becomes the writer one release later, so a rollback still reads every row.
 
 ```bash
 php artisan settings:export > settings.json
@@ -87,7 +99,7 @@ php artisan settings:import settings.json --dry-run
 php artisan settings:import settings.json
 ```
 
-The JSON export contains ciphertext bound to the current `APP_KEY`. Treat it as a database backup and protect it accordingly. Use the same key and declared schema when restoring. The import validates the entire file before writing and restores revision, metadata and timestamps in one transaction on an empty `settings` table. Dry run validates the file without changing storage.
+The JSON export contains ciphertext bound to the current `APP_KEY`; export refuses a secret that only a previous key reads, so run `settings:reencrypt` first. Treat it as a database backup and protect it accordingly. Use the same key and declared schema when restoring. The import validates the entire file before writing and restores revision, metadata and timestamps in one transaction on an empty `settings` table. Dry run validates the file without changing storage.
 
 ## Threat model
 
@@ -99,7 +111,7 @@ The JSON export contains ciphertext bound to the current `APP_KEY`. Treat it as 
 | --- | --- | --- |
 | Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, group, key) with case-sensitive identity on every engine | S1 |
 | A secret leaks into a page, log, exception or memo | `forEdit()` exposes `has_<key>` only; `Secret` redacts every representation; the memo holds ciphertext | S2 |
-| A declared secret is stored in plaintext | writes encrypt (`encryption = laravel-v1`); `settings:verify` fails on a plaintext row | S3 |
+| A declared secret is stored in plaintext | writes encrypt (`encryption = v2:<cipher>:<key id>`); `settings:verify` fails on a plaintext row | S3 |
 | Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data | S6 |

@@ -10,6 +10,7 @@ use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Secret;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Throwable;
 
@@ -96,13 +97,13 @@ final class SettingsGroupMemo
 
     private function isCiphertext(#[SensitiveParameter] Setting $row): bool
     {
-        if ($row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($row->value)) {
+        if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
             return false;
         }
 
         try {
             // A marker alone does not prove that the stored value is ciphertext.
-            Secret::fromCiphertext($row->value)->reveal();
+            Secret::fromCiphertext($row->value, $row->encryption)->reveal();
         } catch (Throwable) {
             return false;
         }

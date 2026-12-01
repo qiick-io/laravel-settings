@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Qiick\Settings\Database;
 
-use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
+use Qiick\Settings\Support\SecretEnvelope;
+use Qiick\Settings\UndecryptableSettingException;
 use SensitiveParameter;
 
-/** @internal Rotates Laravel ciphertext while preserving the setting and its scope. */
+/**
+ * @internal Moves secrets that are not under the current `APP_KEY`, cipher and
+ * marker (a previous key, an old cipher or the legacy `laravel-v1` format) to
+ * the current marker, under the group write lock, without changing the setting
+ * or its scope.
+ */
 final readonly class SettingsKeyRotation
 {
     public function __construct(
@@ -26,11 +31,10 @@ final readonly class SettingsKeyRotation
     /** @return array{eligible: int, unreadable: int} */
     public function run(bool $isDryRun): array
     {
-        $active = app(Encrypter::class);
-        $current = $this->verification->currentEncrypter();
+        $currentMarker = SecretEnvelope::currentMarker();
         $counts = ['eligible' => 0, 'unreadable' => 0];
 
-        foreach (Setting::query()->useWritePdo()->where('encryption', Setting::LARAVEL_ENCRYPTION)->lazyById() as $row) {
+        foreach (Setting::query()->useWritePdo()->whereNotNull('encryption')->lazyById() as $row) {
             try {
                 $scope = $this->verification->scopeOf($row);
             } catch (InvalidArgumentException) {
@@ -40,8 +44,8 @@ final readonly class SettingsKeyRotation
             }
 
             $status = $isDryRun
-                ? $this->replacement($row, $current, $active, isDryRun: true)['status']
-                : $this->rotate($row, $scope, $current, $active);
+                ? $this->replacement($row, $currentMarker, isDryRun: true)['status']
+                : $this->rotate($row, $scope, $currentMarker);
 
             if ($status !== 'current') {
                 $counts[$status]++;
@@ -52,27 +56,28 @@ final readonly class SettingsKeyRotation
     }
 
     /** @return 'current'|'eligible'|'unreadable' */
-    private function rotate(#[SensitiveParameter] Setting $row, ScopeRef $scope, Encrypter $current, Encrypter $active): string
+    private function rotate(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $currentMarker): string
     {
         $connection = $this->table->connection();
         $group = $row->group;
         $id = $this->table->identityOf($row);
 
-        return $connection->transaction(function () use ($connection, $scope, $group, $id, $current, $active): string {
+        return $connection->transaction(function () use ($connection, $scope, $group, $id, $currentMarker): string {
             $this->locks->acquire($connection, $scope, [$group]);
             $revision = $this->table->lockedRevision($scope, $group);
-            $query = $this->table->group($scope, $group)->where('id', $id)->where('encryption', Setting::LARAVEL_ENCRYPTION);
+            $query = $this->table->group($scope, $group)->where('id', $id)->whereNotNull('encryption');
             $latest = $query->lockForUpdate()->first();
 
             if ($latest === null) {
                 return 'current';
             }
 
-            $replacement = $this->replacement($latest, $current, $active, isDryRun: false);
+            $replacement = $this->replacement($latest, $currentMarker, isDryRun: false);
 
-            if ($replacement['ciphertext'] !== null) {
+            if ($replacement['encrypted'] !== null) {
                 $query->toBase()->update([
-                    'value' => json_encode($replacement['ciphertext'], JSON_THROW_ON_ERROR),
+                    'value' => json_encode($replacement['encrypted']['ciphertext'], JSON_THROW_ON_ERROR),
+                    'encryption' => $replacement['encrypted']['encryption'],
                     'revision' => SettingsTable::nextRevision($revision),
                     'updated_at' => Date::now('UTC')->toDateTimeString(),
                 ]);
@@ -83,32 +88,28 @@ final readonly class SettingsKeyRotation
         });
     }
 
-    /** @return array{status: 'current'|'eligible'|'unreadable', ciphertext: ?string} */
-    private function replacement(#[SensitiveParameter] Setting $row, Encrypter $current, Encrypter $active, bool $isDryRun): array
+    /** @return array{status: 'current'|'eligible'|'unreadable', encrypted: array{encryption: string, ciphertext: string}|null} */
+    private function replacement(#[SensitiveParameter] Setting $row, string $currentMarker, bool $isDryRun): array
     {
         $value = $row->value;
 
         if (! is_string($value)) {
-            return ['status' => 'unreadable', 'ciphertext' => null];
+            return ['status' => 'unreadable', 'encrypted' => null];
         }
 
         try {
-            $current->decryptString($value);
-
-            return ['status' => 'current', 'ciphertext' => null];
-        } catch (DecryptException) {
-            // Check the active encrypter's previous keys below.
+            $plaintext = SecretEnvelope::decrypt($row->encryption, $value);
+        } catch (UndecryptableSettingException) {
+            return ['status' => 'unreadable', 'encrypted' => null];
         }
 
-        try {
-            $plaintext = $active->decryptString($value);
-        } catch (DecryptException) {
-            return ['status' => 'unreadable', 'ciphertext' => null];
+        if ($row->encryption === $currentMarker) {
+            return ['status' => 'current', 'encrypted' => null];
         }
 
         return [
             'status' => 'eligible',
-            'ciphertext' => $isDryRun ? null : $current->encryptString($plaintext),
+            'encrypted' => $isDryRun ? null : SecretEnvelope::encrypt($plaintext),
         ];
     }
 }

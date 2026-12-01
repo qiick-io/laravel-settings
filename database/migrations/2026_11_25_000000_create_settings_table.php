@@ -38,7 +38,9 @@ return new class extends Migration
             $table->string('group', 64);
             $table->string('key', 191);
             $table->json('value')->nullable();
-            $table->string('encryption', 16)->nullable();
+            // `v2:<cipher>:<key id>` (31 characters today) or the legacy `laravel-v1`;
+            // 64 leaves room for a longer cipher name or a later format version.
+            $table->string('encryption', 64)->nullable();
             $table->unsignedInteger('revision')->default(1);
             $table->json('metadata')->nullable();
             // The user key of the last authenticated writer; no foreign key, because the package does not own the users table.

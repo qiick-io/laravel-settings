@@ -10,6 +10,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `create_settings_table` gains a nullable `updated_by` column, NO PAD binary collations on MySQL and MariaDB, and `dateTime` instead of `TIMESTAMP` date columns. Recreate the database before 1.0; do not add product migrations for changes to a create migration. See [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release).
 - Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
 
+### Security
+
+- Secret settings are written with the `encryption` marker `v2:<cipher>:<key id>`, naming the cipher and a fingerprint of the `APP_KEY`, so key rotation and `app.cipher` changes keep rows readable without a table migration. `laravel-v1` rows still read; an unknown marker, cipher or key fails closed. `settings:reencrypt` also moves `laravel-v1` and old-cipher rows. `settings.encryption` is now `string(64)`; recreate the database.
+
 ### Added
 
 - `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.

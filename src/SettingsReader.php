@@ -10,6 +10,7 @@ use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 
 /** @internal Resolves stored values and defaults without exposing secret settings. */
@@ -48,11 +49,11 @@ final readonly class SettingsReader
         }
 
         try {
-            if ($row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($row->value)) {
+            if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
                 throw new UndecryptableSettingException('The settings secret has invalid storage.');
             }
 
-            $secret = Secret::fromCiphertext($row->value);
+            $secret = Secret::fromCiphertext($row->value, $row->encryption);
             $secret->reveal();
 
             return $secret;
@@ -81,7 +82,8 @@ final readonly class SettingsReader
 
             if ($definition->isSecret()) {
                 if ($shouldIncludeSecretFlags) {
-                    $flags['has_'.$definition->key] = $row?->encryption === Setting::LARAVEL_ENCRYPTION
+                    $flags['has_'.$definition->key] = $row !== null
+                        && SecretEnvelope::isKnownMarker($row->encryption)
                         && is_string($row->value);
                 }
 

@@ -26,8 +26,6 @@ final class Setting extends Model
 {
     public const string TABLE = 'settings';
 
-    public const string LARAVEL_ENCRYPTION = 'laravel-v1';
-
     protected $table = self::TABLE;
 
     /** @return non-empty-array<array-key, string> */

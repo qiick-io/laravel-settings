@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Qiick\Settings;
 
 use BackedEnum;
-use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Date;
@@ -20,6 +19,7 @@ use Qiick\Settings\Database\SettingsWriteLock;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 
 /** @internal Validates and stores a batch with one new revision per changed group. */
@@ -113,8 +113,7 @@ final readonly class SettingsWriter
         $encryption = null;
 
         if ($definition->isSecret() && is_string($value)) {
-            $value = app(StringEncrypter::class)->encryptString($value);
-            $encryption = Setting::LARAVEL_ENCRYPTION;
+            ['encryption' => $encryption, 'ciphertext' => $value] = SecretEnvelope::encrypt($value);
         } elseif ($value instanceof BackedEnum) {
             $value = $value->value;
         }
