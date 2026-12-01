@@ -19,6 +19,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Changed
 
+- Require PHP 8.4 or later.
+
 - Renamed exceptions with a role suffix: `StaleSetting` → `StaleSettingException`, `UndecryptableSetting` → `UndecryptableSettingException`, `SettingTypeMismatch` → `SettingTypeMismatchException`.
 - Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.
 - Moved commands to `Console\Commands` and made their names verb-first: `SettingsImportCommand` → `ImportSettingsCommand`, `SettingsExportCommand` → `ExportSettingsCommand`, `SettingsReencryptCommand` → `ReencryptSettingsCommand`, `SettingsVerifyCommand` → `VerifySettingsCommand`; `CheckSettingsCommand` kept its name and moved namespace.
