@@ -9,9 +9,9 @@ The security properties S1–S10 are in [security-checklist.md](security-checkli
 
 | Source | Requirement | Where | Test |
 | --- | --- | --- | --- |
-| OWASP Secrets Management CS, Cryptographic Storage CS; ASVS 5.0 V11, V13 | secrets encrypted at rest with the application key, never stored in plaintext | `SettingsWriter`, `encryption = laravel-v1` | S3: `SettingsRuntimeTest`, `SettingsVerifyTest`, `SettingsArchiveTest` |
+| OWASP Secrets Management CS, Cryptographic Storage CS; ASVS 5.0 V11, V13 | secrets encrypted at rest with the application key, never stored in plaintext | `SettingsWriter`, `SecretEnvelope` (`encryption = v2:<cipher>:<key id>`) | S3: `SettingsRuntimeTest`, `SettingsVerifyTest`, `SettingsArchiveTest` |
 | OWASP Secrets Management CS; ASVS V16 | no plaintext secret in pages, logs, exceptions, caches or memos | `Secret` redaction, ciphertext-only memo, `forEdit()` flags | S2: `SecretTest`, `SettingsRuntimeTest`, `SettingsRequestMemoTest` |
-| OWASP Cryptographic Storage CS, key rotation | old keys stay readable during rotation; rows move to the new key under the group write lock, without changing setting or scope | `SettingsKeyRotation`, `settings:reencrypt` | S9: `SettingsReencryptTest` (dry run, invalid ciphertext untouched, unavailable lock fails without writing, memo refreshed) |
+| OWASP Cryptographic Storage CS, key rotation | old keys stay readable during rotation; rows move to the new key under the group write lock, without changing setting or scope | `SettingsKeyRotation`, `settings:reencrypt` | S9: `SettingsReencryptTest` (dry run, invalid ciphertext untouched, unavailable lock fails without writing, memo refreshed), `SecretEnvelopeTest` (legacy and current markers side by side, key and cipher change, unknown formats fail closed) |
 | OWASP Secrets Management CS, fail closed | an undecryptable secret never enables a default | strict mode, `UndecryptableSettingException` | S10: `SecretTest`, `SettingsRuntimeTest` |
 | ASVS V13, mass assignment | only declared keys in their declared scopes can be written | `DefinitionRegistry` | S4: `SettingsRuntimeTest` |
 | Fleet core schema | non-null natural key `(scope, scope_id, group, key)`, case-sensitive on every engine | `settings` create migration, `StorageIdentifier` | S1: `SettingsTableTest` (`distinguishes every case-sensitive part of the natural key`) |
@@ -39,4 +39,3 @@ The security properties S1–S10 are in [security-checklist.md](security-checkli
 
 - A nullable `public_id`.
 - Organisation-scoped package keys.
-- A second `encryption` format next to `laravel-v1` (the column already versions it).

@@ -110,7 +110,7 @@ Every nested key missing from a published copy takes the shipped value, includin
 
 - `settings:check` validates configuration and tagged schemas, the storage tables, and the complete set of lock IDs from 0 through 63. It exits nonzero on failure.
 - `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. Its output contains row counts.
-- `settings:reencrypt [--dry-run]` moves rows encrypted with a previous Laravel key to the current key. Dry run counts eligible rows.
+- `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher or the legacy `laravel-v1` marker to the current `v2:<cipher>:<key id>` marker. Dry run counts eligible rows.
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 

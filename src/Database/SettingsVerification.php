@@ -4,16 +4,14 @@ declare(strict_types=1);
 
 namespace Qiick\Settings\Database;
 
-use Illuminate\Contracts\Encryption\StringEncrypter;
-use Illuminate\Encryption\Encrypter;
 use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Secret;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Throwable;
 
@@ -40,8 +38,12 @@ final readonly class SettingsVerification
         return ['total' => $total, 'invalid' => $invalid];
     }
 
-    /** @param array<array-key, Definition> $definitions */
-    public function isValid(#[SensitiveParameter] Setting $row, array $definitions, ?StringEncrypter $encrypter = null): bool
+    /**
+     * @param  array<array-key, Definition>  $definitions
+     * @param  bool  $mustUseCurrentKey  a secret must decrypt with the current `APP_KEY`
+     *                                   alone, as an archive bound to that key requires
+     */
+    public function isValid(#[SensitiveParameter] Setting $row, array $definitions, bool $mustUseCurrentKey = false): bool
     {
         $definition = $definitions[$row->key] ?? null;
 
@@ -65,32 +67,17 @@ final readonly class SettingsVerification
                 || (! $definition->isSecret() && $definition->accepts($definition->fromStoredValue($row->value)));
         }
 
-        if (! $definition->isSecret() || $row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($value)) {
+        if (! $definition->isSecret() || ! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($value)) {
             return false;
         }
 
         try {
-            if ($encrypter === null) {
-                Secret::fromCiphertext($value)->reveal();
-            } else {
-                $encrypter->decryptString($value);
-            }
+            SecretEnvelope::decrypt($row->encryption, $value, $mustUseCurrentKey);
 
             return true;
         } catch (Throwable) {
             return false;
         }
-    }
-
-    public function currentEncrypter(): Encrypter
-    {
-        $cipher = config('app.cipher');
-
-        if (! is_string($cipher)) {
-            throw new InvalidArgumentException('app.cipher must name the Laravel cipher.');
-        }
-
-        return new Encrypter(app(Encrypter::class)->getKey(), $cipher);
     }
 
     public function scopeOf(#[SensitiveParameter] Setting $row): ScopeRef

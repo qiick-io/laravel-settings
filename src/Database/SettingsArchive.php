@@ -6,7 +6,6 @@ namespace Qiick\Settings\Database;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 use JsonException;
@@ -41,7 +40,6 @@ final readonly class SettingsArchive
     public function export(): string
     {
         $definitions = $this->definitions->definitions();
-        $currentEncrypter = null;
         $rows = [];
 
         foreach (Setting::query()->useWritePdo()->orderBy('id')->cursor() as $row) {
@@ -49,7 +47,7 @@ final readonly class SettingsArchive
                 throw new OrphanedSettingException($row->id);
             }
 
-            $this->verifyForTransfer($row, $definitions, $currentEncrypter);
+            $this->verifyForTransfer($row, $definitions);
             $scope = $this->verification->scopeOf($row);
             $rows[] = [
                 'scope' => $scope->scope,
@@ -125,12 +123,11 @@ final readonly class SettingsArchive
         $definitions = $this->definitions->definitions();
         $scopeColumn = $this->config->scopeIdColumn();
         $legacyColumn = $this->config->legacyScopeIdColumn();
-        $currentEncrypter = null;
 
         foreach ($inputs as $input) {
             $row = $this->storageRow($input, $scopeColumn);
             $settings = (new Setting)->setRawAttributes($row, sync: true);
-            $this->verifyForTransfer($settings, $definitions, $currentEncrypter);
+            $this->verifyForTransfer($settings, $definitions);
             $scope = $this->verification->scopeOf($settings);
             $group = $settings->group;
             $groupIdentity = serialize([$scope->scope, $scope->id, $group]);
@@ -228,13 +225,9 @@ final readonly class SettingsArchive
     }
 
     /** @param array<array-key, Definition> $definitions */
-    private function verifyForTransfer(#[SensitiveParameter] Setting $row, array $definitions, ?Encrypter &$currentEncrypter): void
+    private function verifyForTransfer(#[SensitiveParameter] Setting $row, array $definitions): void
     {
-        if ($row->encryption !== null) {
-            $currentEncrypter ??= $this->verification->currentEncrypter();
-        }
-
-        if (! $this->verification->isValid($row, $definitions, $currentEncrypter)) {
+        if (! $this->verification->isValid($row, $definitions, mustUseCurrentKey: true)) {
             throw new InvalidArgumentException('A settings row did not pass transfer verification.');
         }
     }

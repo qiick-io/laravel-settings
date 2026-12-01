@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Qiick\Settings;
 
-use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Contracts\Encryption\StringEncrypter;
 use JsonSerializable;
 use LogicException;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Stringable;
 
@@ -16,21 +15,20 @@ final readonly class Secret implements JsonSerializable, Stringable
 {
     private const string REDACTED = '[redacted]';
 
-    private function __construct(#[SensitiveParameter] private string $ciphertext) {}
+    private function __construct(
+        #[SensitiveParameter] private string $ciphertext,
+        private ?string $encryption,
+    ) {}
 
     /** @internal */
-    public static function fromCiphertext(#[SensitiveParameter] string $ciphertext): self
+    public static function fromCiphertext(#[SensitiveParameter] string $ciphertext, ?string $encryption): self
     {
-        return new self($ciphertext);
+        return new self($ciphertext, $encryption);
     }
 
     public function reveal(): string
     {
-        try {
-            return app(StringEncrypter::class)->decryptString($this->ciphertext);
-        } catch (DecryptException) {
-            throw new UndecryptableSettingException('The settings secret could not be decrypted.');
-        }
+        return SecretEnvelope::decrypt($this->encryption, $this->ciphertext);
     }
 
     public function __toString(): string

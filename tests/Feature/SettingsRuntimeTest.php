@@ -150,10 +150,10 @@ it('stores ciphertext and exposes only a presence flag for secret settings', fun
     $ciphertext = json_decode($row->value, true);
     $secret = $settings->secret('token');
 
-    expect($row->encryption)->toBe('laravel-v1')
+    expect($row->encryption)->toMatch('/^v2:aes-256-cbc:[0-9a-f]{16}$/')
         ->and($ciphertext)->toBeString()->not->toContain($plaintext)
         ->and($secret->reveal())->toBe($plaintext)
-        ->and(array_values(get_mangled_object_vars($secret)))->toBe([$ciphertext])
+        ->and(array_values(get_mangled_object_vars($secret)))->toBe([$ciphertext, $row->encryption])
         ->and($settings->all('app'))->toHaveKey('name', 'editable')
         ->and($settings->all('app'))->not->toHaveKey('token')
         ->and($settings->all('app'))->not->toHaveKey('has_token')
