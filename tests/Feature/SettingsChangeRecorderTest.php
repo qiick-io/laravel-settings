@@ -13,6 +13,7 @@ use Qiick\Settings\Definition;
 use Qiick\Settings\Laravel\SettingsServiceProvider;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Support\NullSettingsChangeRecorder;
+use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 /*
@@ -112,4 +113,21 @@ it('rolls the write back when the recorder throws', function (): void {
     expect(fn () => $settings->set(['name' => 'rolled back']))->toThrow(RuntimeException::class, 'synthetic recorder failure')
         ->and($settings->string('name'))->toBe('kept')
         ->and($settings->revision('app'))->toBe(1);
+});
+
+it('masks a row that held ciphertext even after its definition stopped being secret', function (): void {
+    // As if `name` had been declared secret in an earlier release.
+    ['encryption' => $encryption, 'ciphertext' => $ciphertext] = SecretEnvelope::encrypt('synthetic former secret');
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'name',
+        'value' => json_encode($ciphertext, JSON_THROW_ON_ERROR), 'encryption' => $encryption,
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    app(SettingsContract::class)->set(['name' => 'now plain']);
+
+    $change = $this->recorder->records[0]['change'];
+
+    expect([$change->operation, $change->oldValue, $change->newValue, $change->isSecret])->toBe(['updated', '[redacted]', '[redacted]', true])
+        ->and(serialize($change))->not->toContain($ciphertext)->not->toContain('synthetic former secret');
 });

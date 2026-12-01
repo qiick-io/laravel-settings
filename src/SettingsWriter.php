@@ -144,12 +144,12 @@ final readonly class SettingsWriter
     private function write(Connection $connection, ScopeRef $scope, string $group, array $values, int $revision): void
     {
         // The group rows are already locked by lockedRevision(), so these are the values being replaced.
-        $previousValuesByKey = $this->table->group($scope, $group)
+        $previousRowsByKey = $this->table->group($scope, $group)
             ->whereIn('key', array_column($values, 'key'))
             ->toBase()
-            ->pluck('value', 'key')
+            ->get(['key', 'value', 'encryption'])
+            ->keyBy('key')
             ->all();
-        $existingKeys = array_flip(array_map(strval(...), array_keys($previousValuesByKey)));
         $scopeColumn = $this->config->scopeIdColumn();
         $legacyColumn = $this->config->legacyScopeIdColumn();
         $timestamp = Date::now('UTC')->toDateTimeString();
@@ -188,7 +188,9 @@ final readonly class SettingsWriter
 
         foreach ($values as $value) {
             $key = $value['key'];
-            $previousValue = $previousValuesByKey[$key] ?? null;
+            $previousRow = $previousRowsByKey[$key] ?? null;
+            // A row that held ciphertext stays masked even if its definition is no longer secret.
+            $isSecret = $value['is_secret'] || $previousRow?->encryption !== null;
             $this->recorder->record(new SettingChangeData(
                 scope: $scope->scope,
                 scopeId: $scope->id,
@@ -196,13 +198,13 @@ final readonly class SettingsWriter
                 group: $group,
                 key: $key,
                 operation: match (true) {
-                    ! isset($existingKeys[$key]) => SettingChangeData::CREATED,
+                    $previousRow === null => SettingChangeData::CREATED,
                     $value['value'] === null => SettingChangeData::CLEARED,
                     default => SettingChangeData::UPDATED,
                 },
-                oldValue: $this->recordedValue($previousValue, $value['is_secret']),
-                newValue: $this->recordedValue($value['value'], $value['is_secret']),
-                isSecret: $value['is_secret'],
+                oldValue: $this->recordedValue($previousRow?->value, $isSecret),
+                newValue: $this->recordedValue($value['value'], $isSecret),
+                isSecret: $isSecret,
                 revision: $revision,
                 actorPublicId: $actorPublicId,
             ));
