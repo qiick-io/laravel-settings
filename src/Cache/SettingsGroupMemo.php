@@ -115,7 +115,7 @@ final class SettingsGroupMemo
     /** Groups of one scope and id are kept per organisation, so forgetScope() drops every organisation. */
     private function groupKey(ScopeRef $scope, string $group): string
     {
-        return $scope->organisationKey()."\0".$group;
+        return serialize([$scope->organisationKey(), $group]);
     }
 
     private function identity(string $scope, #[SensitiveParameter] string $id): string

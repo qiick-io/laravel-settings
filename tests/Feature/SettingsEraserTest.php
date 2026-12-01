@@ -268,3 +268,19 @@ it('rejects malformed fleet erasure arguments without quoting those arguments', 
     'empty identifier' => [['identifiers' => [' ']], 'Every identifier must be a non-empty string.'],
     'identifier type' => [['identifiers' => [42]], 'Every identifier must be a non-empty string.'],
 ]);
+
+it('clears the person’s authorship only in the organisation being erased', function (): void {
+    $settings = app(SettingsContract::class);
+    $erasedOrganisation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    $otherOrganisation = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+    auth()->guard()->setUser(new GenericUser(['id' => '042', 'public_id' => erasedSettingsUserPublicId()]));
+    $settings->set(['name' => 'written in the erased organisation'], ScopeRef::organisation($erasedOrganisation));
+    $settings->set(['name' => 'written in another organisation'], ScopeRef::organisation($otherOrganisation));
+    auth()->forgetGuards();
+
+    $report = app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'anonymise', organisationId: strtoupper($erasedOrganisation));
+
+    expect($report->stores['settings']['anonymised'])->toBe(1)
+        ->and(DB::table('settings')->where('organisation_id', $erasedOrganisation)->value('updated_by'))->toBeNull()
+        ->and(DB::table('settings')->where('organisation_id', $otherOrganisation)->value('updated_by'))->toBe(erasedSettingsUserPublicId());
+});

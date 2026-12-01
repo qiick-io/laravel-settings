@@ -201,3 +201,28 @@ it('fails verification for an organisation mismatch or a value version newer tha
     'organisation scope in another organisation' => [['key' => 'theme', 'update' => ['organisation_id' => SETTINGS_OTHER_ORGANISATION]]],
     'value version newer than the definition' => [['key' => 'layout', 'update' => ['value_version' => 3]]],
 ]);
+
+it('accepts the largest value version the column holds and treats a stored version below 1 as unknown', function (): void {
+    expect(Definition::json('layout')->version(32767, fn (mixed $value): mixed => $value)->valueVersion())->toBe(32767)
+        ->and(fn () => Definition::json('layout')->version(2, fn (mixed $value): mixed => $value)->upcast([], 0))
+        ->toThrow(SettingTypeMismatchException::class, 'Stored setting layout has an unknown value version.')
+        ->and(Definition::json('layout')->version(2, fn (mixed $value): mixed => ['wrapped' => $value])->upcast(3, 1))->toBe(['wrapped' => 3])
+        ->and(Definition::json('layout')->valueVersion())->toBe(1)
+        ->and(Definition::json('layout')->shouldInherit())->toBeFalse();
+});
+
+it('keeps the groups of one scope apart in the request memo', function (): void {
+    $settings = app(SettingsContract::class);
+    $scope = ScopeRef::userInOrganisation($this->user, SETTINGS_ORGANISATION);
+    app()->instance('memo-groups-schema', new ArraySettingsSchema([
+        Definition::string('density')->in('display')->scopes('user')->default('normal'),
+    ]));
+    app()->tag('memo-groups-schema', SettingsSchemaContract::class);
+    app()->forgetScopedInstances();
+    $settings = app(SettingsContract::class);
+    $settings->set(['nickname' => 'at work', 'density' => 'compact'], $scope);
+
+    expect($settings->all('app', $scope)['nickname'])->toBe('at work')
+        ->and($settings->all('display', $scope))->toBe(['density' => 'compact'])
+        ->and($settings->string('nickname', $scope))->toBe('at work');
+});

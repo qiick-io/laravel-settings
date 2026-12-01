@@ -29,12 +29,14 @@ esac
 # reach of the mutator fails instead of passing with no mutant at all.
 # src/Testing/ is excluded above: test fakes for products (fleet convention F14).
 no_mutant_files=(
-  src/Erasure/OrganisationScopeUnsupportedException.php # exception with a fixed message
   src/Events/SettingsUpdatedEvent.php # readonly event payload
   src/Events/SubjectErasedEvent.php # readonly event payload
   src/Contracts/SettingsActorResolverContract.php # interface
+  src/Contracts/SettingsChangeRecorderContract.php # interface
   src/Contracts/SettingsContract.php # interface
   src/Contracts/SettingsSchemaContract.php # interface
+  src/Data/SettingChangeData.php # readonly change payload
+  src/Support/NullSettingsChangeRecorder.php # empty no-op implementation
   src/SettingTypeMismatchException.php # exception with a fixed message
   src/StaleSettingException.php # exception with a fixed message
   src/UndecryptableSettingException.php # exception with a fixed message

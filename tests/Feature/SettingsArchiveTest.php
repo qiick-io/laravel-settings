@@ -213,6 +213,10 @@ it('validates every archived row before writing', function (array $changes): voi
     'unparseable timestamp' => [['created_at' => 'wednesday morning']],
     'timestamp with a null byte' => [['created_at' => "2026-11-25 11:00:00\0"]],
     'unexpected ID' => [['id' => 10]],
+    'invalid organisation type' => [['organisation_id' => 7]],
+    'zero value version' => [['value_version' => 0]],
+    'value version above the column' => [['value_version' => 32768]],
+    'value version as a string' => [['value_version' => '1']],
 ]);
 
 it('rejects malformed files and unsupported archive formats', function (mixed $document): void {
@@ -229,6 +233,9 @@ it('rejects malformed files and unsupported archive formats', function (mixed $d
     'malformed JSON' => ['{'],
     'nonobject document' => [[1, []]],
     'version-1 row with version-2 fields' => [['version' => 1, 'settings' => [settingsArchiveRow()]]],
+    'version-1 row with a value version' => [['version' => 1, 'settings' => [array_diff_key(settingsArchiveRow(), ['organisation_id' => true])]]],
+    'version-1 row with an organisation' => [['version' => 1, 'settings' => [array_diff_key(settingsArchiveRow(), ['value_version' => true])]]],
+    'version-1 row that is not an object' => [['version' => 1, 'settings' => [false]]],
     'unknown version' => [['version' => 3, 'settings' => []]],
     'invalid rows' => [['version' => 2, 'settings' => false]],
     'nonobject row' => [['version' => 2, 'settings' => [false]]],
@@ -453,4 +460,19 @@ it('restores a version-1 archive outside any organisation at value version 1', f
     expect($stored->organisation_id)->toBeNull()
         ->and((int) $stored->value_version)->toBe(1)
         ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
+});
+
+it('restores the same key in two organisations', function (): void {
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [
+        settingsArchiveRow(['scope' => 'user', 'scope_id' => '042', 'organisation_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee']),
+        settingsArchiveRow(['scope' => 'user', 'scope_id' => '042', 'organisation_id' => 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff']),
+    ]]);
+
+    try {
+        $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
+    } finally {
+        unlink($file);
+    }
+
+    expect(DB::table('settings')->orderBy('id')->pluck('organisation_id')->all())->toBe(['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff']);
 });

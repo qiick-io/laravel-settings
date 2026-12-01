@@ -68,6 +68,7 @@ final readonly class SettingsExporter
         }
 
         $publicId = strtolower($userPublicId);
+        $organisationKey = $organisationId === null ? null : strtolower($organisationId);
         $scopeColumn = $this->config->scopeIdColumn();
 
         try {
@@ -77,7 +78,7 @@ final readonly class SettingsExporter
                     $query->where('scope', 'user')->where($scopeColumn, $userId)
                         ->orWhere('updated_by', $publicId);
                 })
-                ->when($organisationId !== null, static fn (Builder $query): Builder => $query->where('organisation_id', strtolower((string) $organisationId)))
+                ->when($organisationKey !== null, static fn (Builder $query): Builder => $query->where('organisation_id', $organisationKey))
                 ->orderBy('scope')
                 ->orderBy('group')
                 ->orderBy('key')

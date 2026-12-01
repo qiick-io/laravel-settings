@@ -16,9 +16,6 @@ use Qiick\Settings\Support\DefinitionRegistry;
 /** @internal Checks package configuration and table availability before deployment. */
 final class CheckSettingsCommand extends Command
 {
-    /** Columns added during the betas, which an adopted or beta table may lack. */
-    private const array CURRENT_COLUMNS = ['updated_by', 'organisation_id', 'organisation_key', 'value_version'];
-
     protected $signature = 'settings:check';
 
     protected $description = 'Check the settings package for deployment';
@@ -35,9 +32,12 @@ final class CheckSettingsCommand extends Command
             return self::FAILURE;
         }
 
+        // Columns added during the betas, which an adopted or beta table may lack.
+        $currentColumns = ['updated_by', 'organisation_id', 'organisation_key', 'value_version'];
+
         try {
             $hasTable = Schema::hasTable(Setting::TABLE);
-            $hasCurrentColumns = $hasTable && Schema::hasColumns(Setting::TABLE, self::CURRENT_COLUMNS);
+            $hasCurrentColumns = $hasTable && Schema::hasColumns(Setting::TABLE, $currentColumns);
             $hasWriteLocks = $hasTable && Schema::hasTable(SettingsWriteLock::TABLE);
             $lockIds = $hasWriteLocks
                 ? Schema::getConnection()->table(SettingsWriteLock::TABLE)->useWritePdo()->orderBy('id')->pluck('id')->all()
@@ -56,7 +56,7 @@ final class CheckSettingsCommand extends Command
 
         if (! $hasCurrentColumns) {
             // A beta schema without these columns fails every write and erasure.
-            $this->error('The settings table is missing a column of the current schema ('.implode(', ', self::CURRENT_COLUMNS).'). See UPGRADING.md.');
+            $this->error('The settings table is missing a column of the current schema ('.implode(', ', $currentColumns).'). See UPGRADING.md.');
 
             return self::FAILURE;
         }

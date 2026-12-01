@@ -61,7 +61,7 @@ final readonly class SettingsArchive
                 'key' => $row->key,
                 'value' => $this->verification->json($row, 'value'),
                 'encryption' => $row->encryption,
-                'value_version' => $this->valueVersion($row->getRawOriginal('value_version')),
+                'value_version' => $row->storedValueVersion(),
                 'revision' => $this->revision($row->revision),
                 'metadata' => $this->verification->json($row, 'metadata'),
                 'created_at' => $this->timestamp($row->getRawOriginal('created_at')),
@@ -264,9 +264,6 @@ final readonly class SettingsArchive
 
     private function valueVersion(mixed $version): int
     {
-        // Drivers may return the smallint as a numeric string.
-        $version = is_string($version) && ctype_digit($version) ? (int) $version : $version;
-
         if (! is_int($version) || $version < 1 || $version > StorageIdentifier::MAX_VALUE_VERSION) {
             throw new InvalidArgumentException('A settings archive value version is outside the storage range.');
         }

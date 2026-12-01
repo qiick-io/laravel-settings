@@ -41,12 +41,12 @@ final class Definition
 
     private mixed $defaultValue = null;
 
-    private int $valueVersion = 1;
+    private int $valueVersion;
 
     /** @var (Closure(mixed, int): mixed)|null */
     private ?Closure $upcaster = null;
 
-    private bool $shouldInherit = false;
+    private bool $shouldInherit;
 
     /**
      * @param  SettingType  $type
@@ -63,6 +63,8 @@ final class Definition
 
         $this->scopeNames = ['instance'];
         $this->isSecret = false;
+        $this->valueVersion = 1;
+        $this->shouldInherit = false;
     }
 
     public static function bool(string $key): self
