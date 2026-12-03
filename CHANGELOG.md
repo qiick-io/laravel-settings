@@ -50,6 +50,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Named storage limits and archive constants, split `SettingsArchive::restore()` into validation and write steps, and split the service provider's registration by feature. No behaviour changed.
 - `settings:import` reports malformed JSON as an invalid archive (`InvalidArgumentException`) instead of passing `json_decode()`'s `JsonException` on.
 
+### Removed
+
+- Removed `settings.columns.legacy_scope_id` and numeric scope ID dual writes. Writes and archive restores use the canonical string identifier configured by `settings.columns.scope_id`. See [UPGRADING.md](UPGRADING.md#010-beta2-to-the-next-release) for existing configurations.
+
 ### Security
 
 - Archive validation and import mark the decoded rows as sensitive parameters and no longer pass on the JSON decoder's exception, so a stack trace that records arguments (`zend.exception_ignore_args=0`) never carries archive values or ciphertext.
