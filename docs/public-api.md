@@ -22,15 +22,14 @@ Laravel discovers the package's provider through Composer.
 - `Qiick\Settings\UndecryptableSettingException` (class)
 - `Qiick\Settings\Testing\ArraySettingsSchema` (class)
 - `Qiick\Settings\Data\SettingChangeData` (class)
-- `Qiick\Settings\Support\NullSettingsChangeRecorder` (class)
 
 `ScopeRef` exposes its scope name and identifier as readonly strings and its organisation as a readonly nullable `organisationId`. Use `instance()` for instance settings, `organisation($uuid)` for an organisation, `user($user)` for a user's global settings and `userInOrganisation($user, $uuid)` (or `->inOrganisation($uuid)` on any identified scope other than `organisation`) for settings that apply inside one organisation. An organisation scope's `organisationId` is its own id. `ScopeRef::of($scope, $id, $organisationId = null)` builds any of them. Organisation UUIDs are normalized to lowercase. The scope, id and organisation together are the natural key: a user's global settings and their settings in each organisation are separate groups with separate revisions.
 
 Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 36-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
-Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()`, `secret()`, `version()` and `inherits()` return a new definition.
+Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. Defaults are described in the [README](../README.md#declaring-settings).
 
-`version($version, $upcaster)` declares the current shape version (2 to 32767) of a non-secret value: writes store it in `settings.value_version`, and a read of an older row calls `$upcaster($storedValue, $storedVersion)`, which returns the value in the current shape. A row with a version newer than the definition reports `SettingTypeMismatchException` and reads the default. `inherits()` makes typed reads, `secret()` and `all()` fall back, when the scope stores no value, to the organisation (for a per-organisation scope) and then the instance, each only if the definition declares that scope, and finally to the default. `forEdit()` always shows the scope's own values. Defaults are described in the [README](../README.md#declaring-settings).
+Definition inheritance and value upcasting are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
 Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes.
 
@@ -40,7 +39,9 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 `SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
-Inside the write transaction, `set()` and `forget()` pass each written key to `SettingsChangeRecorderContract::record(SettingChangeData $change)`: scope, scope id, organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. The package binds `NullSettingsChangeRecorder` with `bindIf`; `qiick/laravel-audit` binds its recorder with `bind` when installed, and a product binding wins over both. A recorder that throws rolls the write back.
+Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope id, organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
+
+Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own binding after both packages. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
 
 `set()` and `forget()` dispatch one `SettingsUpdatedEvent` per changed group after the outer transaction commits. The event carries the scope, group and written key names. Listeners read settings through the typed API if they need the new values.
 
@@ -122,7 +123,9 @@ Every nested key missing from a published copy takes the shipped value, includin
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 
-The backup has a top-level integer `version` of `2` and a `settings` list. A version-1 backup still restores, its rows outside any organisation at value version 1. Rows contain the canonical scope reference (`scope`, `scope_id`, `organisation_id`), group, key, JSON value, encryption marker, `value_version`, revision, metadata and UTC timestamps. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
+The 1.0 backup format has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. The archive stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
+
+New archive formats can be added under a new version while retaining version-2 export compatibility and support for importing versions 1 and 2 throughout 1.x. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
 ## Storage
 
@@ -132,4 +135,4 @@ When `settings.migrations.load` is enabled, the package creates the `settings` a
 
 Starting with 1.0.0, public APIs are versioned using Semantic Versioning. A deprecation in a minor release includes a migration path in the upgrade guide and changelog. The deprecated API remains available until the next major release. Classes marked `@internal` may change as the implementation evolves.
 
-Adding a method to `SettingsContract`, `SettingsSchemaContract` or `SettingsActorResolverContract` is a breaking change: applications implement these interfaces, so the change requires a major release even when the new method has a default implementation in the package. The same rule applies to any other contract an application may implement.
+Applications can implement `SettingsContract`, `SettingsSchemaContract`, `SettingsActorResolverContract` and `SettingsChangeRecorderContract`. Adding a method to one of these interfaces requires a major release even when the package ships a default implementation. The same rule applies to any other contract an application may implement.

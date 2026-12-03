@@ -168,7 +168,7 @@ final class Definition
     }
 
     /**
-     * Declares the current shape version of the value and how to upcast an older one.
+     * @internal Declares the current shape version of the value and how to upcast an older one.
      *
      * @param  int  $version  the version new writes store, 2 or more, at most 32767
      * @param  Closure(mixed $storedValue, int $storedVersion): mixed  $upcaster  returns the value in the
@@ -191,7 +191,7 @@ final class Definition
     }
 
     /**
-     * Reads fall back to the enclosing scopes when this scope stores no value: a user in an
+     * @internal Reads fall back to the enclosing scopes when this scope stores no value: a user in an
      * organisation, then the organisation, then the instance, then the declared default.
      * Only scopes the definition declares take part; edit reads (`forEdit()`)
      * still show the scope's own values.
@@ -204,11 +204,13 @@ final class Definition
         return $definition;
     }
 
+    /** @internal Tells the reader whether to consult enclosing scopes. */
     public function shouldInherit(): bool
     {
         return $this->shouldInherit;
     }
 
+    /** @internal Gives the writer the shape version to store with the value. */
     public function valueVersion(): int
     {
         return $this->valueVersion;
