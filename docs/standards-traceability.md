@@ -32,7 +32,7 @@ The security properties S1–S10 are in [security-checklist.md](security-checkli
 | Organisation-scoped settings | `organisation_id` and the generated `organisation_key` in the unique key; `ScopeRef::organisation()` and `userInOrganisation()`; opt-in inheritance (`OrganisationSettingsTest`) |
 | Erasure and export by organisation | `SettingsEraser` and `SettingsExporter` narrow to `organisation_id` (fleet erasure E10/E12, `SettingsEraserTest`, `ExporterConformanceTest` X6); organisation removal itself is the product's |
 | Settings history | `SettingsChangeRecorderContract` inside the write transaction, secrets masked (`SettingsChangeRecorderTest`); the activity-log adapter lives in `qiick/laravel-audit` |
-| Externa `scope_ref`, dedupe archive and additive lock-table release | product work: externa keeps its released table and migrates it additively in its own release, and the dedupe archive is externa's migration artefact (the only copy of its deduplicated rows); the package only maps the column names through `settings.columns` |
+| Externa `scope_ref`, dedupe archive and additive lock-table release | Externa owns the migration of its released table and the dedupe archive. The package uses the canonical string identifier mapped by `settings.columns.scope_id`. |
 | `metadata` json, `encryption` and `revision` version columns | implemented in the schema; no separate `schema_version` yet because no consumer needs one |
 | NO PAD natural keys and far-future dates | MySQL `utf8mb4_0900_bin`, MariaDB `utf8mb4_nopad_bin`; every date column is `dateTime` with no database default | `SettingsTableTest` (engine group) |
 

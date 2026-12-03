@@ -266,18 +266,19 @@ it('refuses transfer until ciphertext has been moved off a previous key', functi
     }
 });
 
-it('restores the stored scope string and writes the legacy numeric column', function (): void {
+it('transfers the stored scope string through the configured scope ID column', function (): void {
     $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow(['scope' => 'user', 'scope_id' => '042'])]]);
     Schema::table('settings', fn ($table) => $table->renameColumn('scope_id', 'scope_ref'));
-    Schema::table('settings', fn ($table) => $table->unsignedBigInteger('scope_id')->nullable());
-    config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref', 'settings.columns.legacy_scope_id' => 'scope_id']);
+    config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref']);
 
     try {
         $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
-        $row = DB::table('settings')->first();
-        expect($row->scope_ref)->toBe('042')
-            ->and((int) $row->scope_id)->toBe(42)
+        expect(DB::table('settings')->value('scope_ref'))->toBe('042')
             ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
+
+        expect(Artisan::call('settings:export'))->toBe(0);
+        $archive = json_decode(Artisan::output(), flags: JSON_THROW_ON_ERROR);
+        expect($archive->settings[0]->scope_id)->toBe('042');
     } finally {
         unlink($file);
     }

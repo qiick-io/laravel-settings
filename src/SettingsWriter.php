@@ -151,18 +151,13 @@ final readonly class SettingsWriter
             ->keyBy('key')
             ->all();
         $scopeColumn = $this->config->scopeIdColumn();
-        $legacyColumn = $this->config->legacyScopeIdColumn();
         $timestamp = Date::now('UTC')->toDateTimeString();
         $actorPublicId = $this->actorPublicId();
         $rows = [];
         $updatedColumns = ['value', 'encryption', 'value_version', 'revision', 'updated_by', 'updated_at'];
 
-        if ($legacyColumn !== null) {
-            $updatedColumns[] = $legacyColumn;
-        }
-
         foreach ($values as $value) {
-            $row = [
+            $rows[] = [
                 'scope' => $scope->scope,
                 $scopeColumn => $scope->id,
                 'organisation_id' => $scope->organisationId,
@@ -176,12 +171,6 @@ final readonly class SettingsWriter
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ];
-
-            if ($legacyColumn !== null) {
-                $row[$legacyColumn] = ctype_digit($scope->id) ? $scope->id : null;
-            }
-
-            $rows[] = $row;
         }
 
         $connection->table(Setting::TABLE)->upsert($rows, ['scope', $scopeColumn, 'organisation_key', 'group', 'key'], $updatedColumns);

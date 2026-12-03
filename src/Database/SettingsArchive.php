@@ -144,7 +144,6 @@ final readonly class SettingsArchive
         $groups = [];
         $definitions = $this->definitions->definitions();
         $scopeColumn = $this->config->scopeIdColumn();
-        $legacyColumn = $this->config->legacyScopeIdColumn();
 
         foreach ($inputs as $input) {
             $row = $this->storageRow($input, $scopeColumn);
@@ -162,11 +161,6 @@ final readonly class SettingsArchive
             // The duplicate check uses isset(), which only sees the key, so any stored value would do.
             $keys[$groupIdentity][$key] = true; // @pest-mutate-ignore: TrueToFalse
             $groups[$groupIdentity] = [$scope, $group];
-
-            if ($legacyColumn !== null) {
-                $row[$legacyColumn] = ctype_digit($scope->id) ? $scope->id : null;
-            }
-
             $rows[] = $row;
         }
 

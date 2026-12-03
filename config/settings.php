@@ -8,7 +8,6 @@ return [
     ],
     'columns' => [
         'scope_id' => 'scope_id',
-        'legacy_scope_id' => null,
     ],
     'encryption' => [
         'strict' => true,
