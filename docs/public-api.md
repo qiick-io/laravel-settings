@@ -112,7 +112,6 @@ Publish `config/settings.php` with the `settings-config` tag.
 
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. Defaults to `scope_id`.
-- `settings.columns.legacy_scope_id` names an optional numeric identifier column to keep in sync. Defaults to `null`.
 - `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
 
 ## Commands

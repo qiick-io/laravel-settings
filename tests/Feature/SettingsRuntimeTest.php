@@ -269,24 +269,19 @@ it('rejects a batch whose JSON or group revision cannot be stored', function ():
         ->and($settings->string('footer'))->toBe('current');
 });
 
-it('uses the configured scope ID column and dual writes the legacy identifier', function (): void {
+it('inserts and updates settings using the configured scope ID column', function (): void {
     Schema::table('settings', fn (Blueprint $table) => $table->renameColumn('scope_id', 'scope_ref'));
-    Schema::table('settings', fn (Blueprint $table) => $table->unsignedBigInteger('scope_id')->nullable());
-    config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref', 'settings.columns.legacy_scope_id' => 'scope_id']);
+    config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref']);
 
     $settings = app(SettingsContract::class);
     $user = ScopeRef::of('user', '042');
     $settings->set(['name' => 'user'], $user);
     $settings->set(['name' => 'instance']);
 
-    $userRow = DB::table('settings')->where('scope', 'user')->first();
-    DB::table('settings')->where('scope', 'user')->update(['scope_id' => 50]);
     $settings->set(['name' => 'updated user'], $user);
 
-    expect($userRow->scope_ref)->toBe('042')
-        ->and((int) $userRow->scope_id)->toBe(42)
-        ->and((int) DB::table('settings')->where('scope', 'user')->first()->scope_id)->toBe(42)
-        ->and(DB::table('settings')->where('scope', 'instance')->first()->scope_id)->toBeNull()
+    expect(DB::table('settings')->where('scope', 'user')->pluck('scope_ref')->all())->toBe(['042'])
+        ->and(DB::table('settings')->where('scope', 'instance')->value('scope_ref'))->toBe('')
         ->and($settings->string('name', $user))->toBe('updated user')
         ->and($settings->string('name'))->toBe('instance');
 });

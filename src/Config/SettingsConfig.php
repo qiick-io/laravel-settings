@@ -36,46 +36,8 @@ final readonly class SettingsConfig
     /** @return non-empty-string */
     public function scopeIdColumn(): string
     {
-        return $this->column('settings.columns.scope_id', self::DEFAULT_SCOPE_ID_COLUMN);
-    }
-
-    public function legacyScopeIdColumn(): ?string
-    {
-        if ($this->config->get('settings.columns.legacy_scope_id') === null) {
-            return null;
-        }
-
-        $legacy = $this->column('settings.columns.legacy_scope_id');
-
-        if (strcasecmp($legacy, $this->scopeIdColumn()) === 0) {
-            throw new InvalidArgumentException('settings.columns.legacy_scope_id must differ from settings.columns.scope_id.');
-        }
-
-        return $legacy;
-    }
-
-    public function validateStorageOptions(): void
-    {
-        $this->scopeIdColumn();
-        $this->legacyScopeIdColumn();
-        $this->shouldUseStrictEncryption();
-    }
-
-    private function bool(string $key, bool $default): bool
-    {
-        $value = $this->config->get($key, $default);
-
-        if (! is_bool($value)) {
-            throw new InvalidArgumentException("{$key} must be a boolean.");
-        }
-
-        return $value;
-    }
-
-    /** @return non-empty-string */
-    private function column(string $key, ?string $default = null): string
-    {
-        $column = $this->config->get($key, $default);
+        $key = 'settings.columns.scope_id';
+        $column = $this->config->get($key, self::DEFAULT_SCOPE_ID_COLUMN);
         $maximumRemainingLength = self::MAX_COLUMN_NAME_LENGTH - 1;
 
         if (! is_string($column)
@@ -90,5 +52,22 @@ final readonly class SettingsConfig
         }
 
         return $column;
+    }
+
+    public function validateStorageOptions(): void
+    {
+        $this->scopeIdColumn();
+        $this->shouldUseStrictEncryption();
+    }
+
+    private function bool(string $key, bool $default): bool
+    {
+        $value = $this->config->get($key, $default);
+
+        if (! is_bool($value)) {
+            throw new InvalidArgumentException("{$key} must be a boolean.");
+        }
+
+        return $value;
     }
 }

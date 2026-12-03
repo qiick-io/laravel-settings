@@ -22,11 +22,11 @@ Class names and namespaces changed before 1.0; behaviour, configuration keys and
 | `Qiick\Settings\Console\SettingsVerifyCommand` | `Qiick\Settings\Console\Commands\VerifySettingsCommand` |
 | `Qiick\Settings\Console\CheckSettingsCommand` | `Qiick\Settings\Console\Commands\CheckSettingsCommand` |
 
-Published config files need no change: the shipped defaults are plain literals or `env()` calls. The beta helpers `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` are removed before the RC; a published config that still calls them must use `true` directly. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`. `ScopeRegistry::register()` keeps its `instanceLike` argument name, so calls such as `register('project', instanceLike: true)` keep working; a development build that briefly renamed it to `isInstanceLike` is not supported.
-
-`settings.columns.legacy_scope_id` is not a deprecated alias: it is the supported mapping for externa's old numeric scope column and stays in the published config as `null`.
+The beta helpers `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` are removed before the RC; a published config that still calls them must use `true` directly. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`. `ScopeRegistry::register()` keeps its `instanceLike` argument name, so calls such as `register('project', instanceLike: true)` keep working; a development build that briefly renamed it to `isInstanceLike` is not supported.
 
 ## 0.1.0-beta.2 to the next release
+
+- **Scope ID writes (pre-RC).** Remove `settings.columns.legacy_scope_id` from published config. Writes and archive restores use the canonical string identifier in `settings.columns.scope_id`. If you enabled the bridge on a product-owned table, back up the table, verify that each row has the correct canonical ID, and switch product readers and writers to that column before upgrading. Make sure inserts can omit the old numeric column. This removal requires no schema change of its own for package-managed tables. Existing archives still restore.
 
 - **Organisations, value versions and history (pre-RC).** `create_settings_table` gains `organisation_id`, `value_version` and the generated `organisation_key`, and the unique key becomes `(scope, scope_id, organisation_key, group, key)`: recreate the database. A product that owns an adopted table adds the three columns and replaces the unique index the same way before deploying; `settings:check` fails until it has. `OrganisationScopeUnsupportedException` is gone: `SettingsEraser` and `SettingsExporter` now honour an organisation ID, so an orchestrator that relied on the exception for organisation-scoped requests must expect the narrowed run instead. A product that wants settings history binds `SettingsChangeRecorderContract` or installs `qiick/laravel-audit`.
 
@@ -62,6 +62,6 @@ Back up the existing settings before replacing a product-owned create migration.
 
 Adopt the package after its first stable release.
 
-Keep the existing `settings` table and set `settings.migrations.load` to `false`. Use `scope_ref` as `settings.columns.scope_id` and `scope_id` as `settings.columns.legacy_scope_id`. Register `project` as an instance-like scope. The package writes the canonical string reference and keeps numeric legacy IDs in sync.
+Keep the existing `settings` table and set `settings.migrations.load` to `false`. Use `scope_ref` as `settings.columns.scope_id` and register `project` as an instance-like scope. Switch all settings readers and writers to the canonical string reference before adoption and allow inserts to omit the old numeric column.
 
 Use an additive product migration for the new settings columns (including the nullable `updated_by` string(36) and its index) and the internal `settings_write_locks` table. Seed that table with IDs 0 through 63 before enabling settings writes. Preserve the existing scope reference uniqueness and follow the product's encrypted-value backfill and verification plan. See the [reference schema](docs/reference-schema.md).

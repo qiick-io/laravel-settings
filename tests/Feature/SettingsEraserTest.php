@@ -16,6 +16,7 @@ use Qiick\Settings\Erasure\ErasureReport;
 use Qiick\Settings\Erasure\SettingsEraser;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Events\SubjectErasedEvent;
+use Qiick\Settings\Export\SettingsExporter;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
@@ -244,15 +245,19 @@ it('rolls back a failed delete and keeps personal data out of the query exceptio
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
 
-it('uses the configured canonical identifier column and ignores the legacy numeric value', function (): void {
+it('exports and erases the exact subject from the configured scope ID column', function (): void {
     Schema::table('settings', fn ($table) => $table->renameColumn('scope_id', 'scope_ref'));
-    Schema::table('settings', fn ($table) => $table->unsignedBigInteger('scope_id')->nullable());
-    config(['settings.columns.scope_id' => 'scope_ref', 'settings.columns.legacy_scope_id' => 'scope_id']);
+    config(['settings.columns.scope_id' => 'scope_ref']);
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'erase'], ScopeRef::of('user', '042'));
     $settings->set(['name' => 'keep'], ScopeRef::of('user', '42'));
 
-    $report = app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete');
+    $publicId = erasedSettingsUserPublicId();
+    $export = app(SettingsExporter::class)->export('042', $publicId);
+    expect(array_column($export['settings']['rows'], 'scope_id'))->toBe([$publicId])
+        ->and(array_column($export['settings']['rows'], 'value'))->toBe(['"erase"']);
+
+    $report = app(SettingsEraser::class)->erase('042', $publicId, 'delete');
     expect($report->stores['settings']['deleted'])->toBe(1)
         ->and(DB::table('settings')->pluck('scope_ref')->all())->toBe(['42']);
 });
