@@ -57,27 +57,9 @@ Definitions use the `app` group and allow only the `instance` scope by default. 
 
 Secret definitions use `string()->secret()` and have a null default. The package reads secrets from encrypted database values. Products that provide their own environment fallback handle it in application code.
 
-### Organisations and inheritance
+### Organisation scopes
 
 `ScopeRef::userInOrganisation($user, $organisationUuid)` addresses a user's settings inside one organisation; `ScopeRef::user($user)` stays their global settings, and both can coexist. `ScopeRef::organisation($uuid)` is the organisation's own settings. The organisation is part of the natural key, so each is its own group with its own revision.
-
-A definition with `->inherits()` reads, when its scope stores no value, the organisation's value (for a per-organisation scope), then the instance value, then the default, each level only when the definition declares that scope:
-
-```php
-Definition::string('theme')->scopes('instance', 'organisation', 'user')->default('light')->inherits();
-```
-
-`forEdit()` always shows the scope's own values, so an edit form never saves an inherited value as the scope's own. Without `inherits()`, reads never look past their scope.
-
-### Changing a value's shape
-
-When the shape of a stored value changes, give the definition a new version and an upcaster instead of migrating rows (which may be encrypted):
-
-```php
-Definition::json('layout')->scopes('user')->version(2, fn (mixed $stored, int $storedVersion): array => ['columns' => $stored]);
-```
-
-Writes store the version in `value_version`; a read of an older row passes the stored value through the upcaster, and a row newer than the definition (written by a later release) reads the default and reports `SettingTypeMismatchException`. Secrets cannot be versioned.
 
 ### History
 

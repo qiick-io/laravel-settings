@@ -14,7 +14,7 @@ The package identifies a setting by `(scope, scope_id, organisation_key, group, 
 | `key` | string(191) | Required |
 | `value` | JSON | Nullable. Secrets store ciphertext as a JSON string |
 | `encryption` | string(64) | Nullable. `v2:<cipher>:<key id>` names the cipher and key fingerprint; `laravel-v1` is a legacy bare Laravel payload |
-| `value_version` | smallint | Required, defaults to 1. Shape version of `value`; read through the definition's upcaster when older |
+| `value_version` | smallint | Required, defaults to 1. Internal shape version used when reading stored values |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
 | `updated_by` | string(36) | Nullable. Lowercase public UUID of the actor of the last write (from `SettingsActorResolverContract`); NULL for console, queue and system writes. Never an internal user key |
