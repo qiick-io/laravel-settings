@@ -2,7 +2,28 @@
 
 Public APIs can change during the 0.x pre-releases. Review the notes for the version you are installing or upgrading to.
 
-Before the first stable release, schema changes can update a table's original create migration. Read the upgrade notes for each pre-release to see whether it requires recreating the database. After 1.0.0, released migrations are immutable.
+Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
+
+## Upgrading from a beta
+
+Published betas used disposable databases. Laravel records migration file
+names, so `php artisan migrate` will not replay a create migration that ran
+on a beta.
+
+1. Select the disposable beta database in the application's configuration.
+   `php artisan migrate:fresh --seed` drops **every** table on that connection.
+   To keep settings values, first use the beta version to run
+   `php artisan settings:export > settings.json`. Protect the archive and
+   preserve the application key used to encrypt it.
+2. Run `php artisan migrate:fresh --seed` with the new package installed. If
+   you saved an archive, validate it with
+   `php artisan settings:import settings.json --dry-run` and restore it with
+   `php artisan settings:import settings.json`.
+3. Run `php artisan settings:check` before serving traffic. It checks the
+   live columns, nullability, storage types, keys, indexes and lock rows.
+
+If the product owns populated tables, keep the data and follow the
+[product-owned migration steps](#adopting-settings-in-externa-1x).
 
 ## Code-quality renames in the next release
 

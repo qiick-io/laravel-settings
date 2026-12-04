@@ -9,18 +9,19 @@ use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use PDOException;
 use Qiick\Settings\Config\SettingsConfig;
+use Qiick\Settings\Database\SettingsSchemaService;
 use Qiick\Settings\Database\SettingsWriteLock;
-use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
-/** @internal Checks package configuration and table availability before deployment. */
+/** @internal Checks package configuration and the live schema before deployment. */
 final class CheckSettingsCommand extends Command
 {
     protected $signature = 'settings:check';
 
     protected $description = 'Check the settings package for deployment';
 
-    public function handle(SettingsConfig $config, DefinitionRegistry $definitions): int
+    public function handle(SettingsConfig $config, DefinitionRegistry $definitions, SettingsSchemaService $schemaChecks): int
     {
         try {
             $config->shouldLoadMigrations();
@@ -32,37 +33,23 @@ final class CheckSettingsCommand extends Command
             return self::FAILURE;
         }
 
-        // Columns added during the betas, which an adopted or beta table may lack.
-        $currentColumns = ['updated_by', 'organisation_id', 'organisation_key', 'value_version'];
-
         try {
-            $hasTable = Schema::hasTable(Setting::TABLE);
-            $hasCurrentColumns = $hasTable && Schema::hasColumns(Setting::TABLE, $currentColumns);
-            $hasWriteLocks = $hasTable && Schema::hasTable(SettingsWriteLock::TABLE);
-            $lockIds = $hasWriteLocks
-                ? Schema::getConnection()->table(SettingsWriteLock::TABLE)->useWritePdo()->orderBy('id')->pluck('id')->all()
-                : [];
+            $connection = Schema::getConnection();
+            $problems = $schemaChecks->problems($connection->getSchemaBuilder(), $config->scopeIdColumn());
+
+            if ($problems !== []) {
+                foreach ($problems as $problem) {
+                    $this->error(OutputFormatter::escape($problem));
+                }
+
+                $this->error('For a disposable beta database, run php artisan migrate:fresh --seed. See UPGRADING.md#upgrading-from-a-beta.');
+
+                return self::FAILURE;
+            }
+
+            $lockIds = $connection->table(SettingsWriteLock::TABLE)->useWritePdo()->orderBy('id')->pluck('id')->all();
         } catch (PDOException) {
             $this->error('Could not inspect the settings table.');
-
-            return self::FAILURE;
-        }
-
-        if (! $hasTable) {
-            $this->error('The settings table is missing.');
-
-            return self::FAILURE;
-        }
-
-        if (! $hasCurrentColumns) {
-            // A beta schema without these columns fails every write and erasure.
-            $this->error('The settings table is missing a column of the current schema ('.implode(', ', $currentColumns).'). See UPGRADING.md.');
-
-            return self::FAILURE;
-        }
-
-        if (! $hasWriteLocks) {
-            $this->error('The settings write locks table is missing.');
 
             return self::FAILURE;
         }
