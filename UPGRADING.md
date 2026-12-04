@@ -2,7 +2,28 @@
 
 Public APIs can change during the 0.x pre-releases. Review the notes for the version you are installing or upgrading to.
 
-Before the first stable release, schema changes can update a table's original create migration. Read the upgrade notes for each pre-release to see whether it requires recreating the database. After 1.0.0, released migrations are immutable.
+Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
+
+## Upgrading from a beta
+
+Published betas used disposable databases. Laravel records migration file
+names, so `php artisan migrate` will not replay a create migration that ran
+on a beta.
+
+1. Select the disposable beta database in the application's configuration.
+   `php artisan migrate:fresh --seed` drops **every** table on that connection.
+   To keep settings values, first use the beta version to run
+   `php artisan settings:export > settings.json`. Protect the archive and
+   preserve the keys used to encrypt its secret values.
+2. Run `php artisan migrate:fresh --seed` with the new package installed. If
+   you saved an archive, validate it with
+   `php artisan settings:import settings.json --dry-run` and restore it with
+   `php artisan settings:import settings.json`.
+3. Run `php artisan settings:check` before serving traffic. It checks the
+   live columns, nullability, storage types, keys, indexes and lock rows.
+
+If the product owns populated tables, keep the data and follow the
+[product-owned migration steps](#adopting-settings-in-externa-1x).
 
 ## Code-quality renames in the next release
 
@@ -32,9 +53,9 @@ The beta helpers `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig
 
 - **Versioned secret encryption.** New secrets carry `encryption = v2:<cipher>:<key id>` instead of `laravel-v1`, and the column is `string(64)` (was 16) in `create_settings_table`: recreate the database. Existing `laravel-v1` rows keep reading; `php artisan settings:reencrypt --dry-run`, then `settings:reencrypt`, moves them to the new marker. Key and cipher rotation steps: README, "Encryption format and key rotation".
 
-The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database. Recreate the database (`php artisan migrate:fresh`) before the stable release; do not add a product migration for changes made to a create migration before 1.0. Back up settings with `settings:export` first if they must survive; archives do not carry `updated_by`.
+The `create_settings_table` migration gains a nullable `updated_by` column (string(36)) and its `settings_updated_by_index`. The migration file name is unchanged, so `migrate` does not apply it to an existing database. Follow [Upgrading from a beta](#upgrading-from-a-beta) to rebuild the disposable database. Export settings first if they must survive. Archives omit `updated_by`.
 
-The same create migration now uses NO PAD binary collations on MySQL (`utf8mb4_0900_bin`) and MariaDB (`utf8mb4_nopad_bin`), and stores `created_at` and `updated_at` as non-null `dateTime` with no database default. Package writers always set both; a product that inserts into `settings` directly must set them in UTC. An archive taken from a beta database can carry null stamps: `settings:import` restores those rows with the restore time. A beta database created with `utf8mb4_bin` or `TIMESTAMP` columns must be recreated; an in-place collation change would silently change uniqueness behaviour and a `TIMESTAMP` conversion would carry the server's time zone. Deleting and re-adding columns is not a supported upgrade path before 1.0.
+The same create migration now uses NO PAD binary collations on MySQL (`utf8mb4_0900_bin`) and MariaDB (`utf8mb4_nopad_bin`), and stores `created_at` and `updated_at` as non-null `dateTime` with no database default. Package writers always set both; a product that inserts into `settings` directly must set them in UTC. An archive taken from a beta database can carry null stamps: `settings:import` restores those rows with the restore time. A beta database created with `utf8mb4_bin` or `TIMESTAMP` columns must be recreated; an in-place collation change would silently change uniqueness behaviour and a `TIMESTAMP` conversion would carry the server's time zone. Product-owned tables follow the migration steps below.
 
 `settings.migrations.load` now reads `SETTINGS_MIGRATIONS_LOAD` (default `true`). A config published from a beta keeps its literal; replace it with `env('SETTINGS_MIGRATIONS_LOAD', true)` to switch it per environment. A published config whose `migrations` section is empty or lacks `load` takes the shipped, env-resolved value.
 

@@ -1,0 +1,46 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\MySqlConnection;
+
+// Current live contract, including the configurable key of an adopted table.
+$driver = $connection->getDriverName();
+$dateTimeType = $driver === 'pgsql' ? 'timestamp' : 'datetime';
+$caseExactCollation = $connection instanceof MySqlConnection
+    ? ($connection->isMaria() ? 'utf8mb4_nopad_bin' : 'utf8mb4_0900_bin')
+    : null;
+$settingsKey = ['scope', $scopeIdColumn, 'organisation_key', 'group', 'key'];
+$caseExactColumns = $caseExactCollation === null
+    ? []
+    : array_fill_keys($settingsKey, ['collation' => $caseExactCollation]);
+
+return [
+    'settings' => [
+        'missing' => 'The settings table is missing.',
+        'nullability' => [
+            ...array_fill_keys(['id', 'scope', $scopeIdColumn, 'group', 'key', 'value_version', 'revision', 'created_at', 'updated_at'], false),
+            ...array_fill_keys(['organisation_id', 'value', 'encryption', 'metadata', 'updated_by'], true),
+            // SQLite and MySQL do not emit NOT NULL by default on generated columns.
+            'organisation_key' => $driver !== 'pgsql',
+        ],
+        'attributes' => array_replace_recursive($caseExactColumns, [
+            'organisation_key' => ['generation' => 'stored'],
+            'created_at' => ['type_name' => $dateTimeType, 'default' => null],
+            'updated_at' => ['type_name' => $dateTimeType, 'default' => null],
+        ]),
+        'minimumWidths' => ['encryption' => 64],
+        'indexes' => [
+            'primary' => [['id']],
+            'unique' => [$settingsKey],
+            'index' => [['organisation_id'], ['updated_by']],
+        ],
+    ],
+    'settings_write_locks' => [
+        'missing' => 'The settings write locks table is missing.',
+        'nullability' => ['id' => false],
+        'attributes' => [],
+        'minimumWidths' => [],
+        'indexes' => ['primary' => [['id']]],
+    ],
+];
