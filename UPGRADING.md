@@ -14,7 +14,7 @@ on a beta.
    `php artisan migrate:fresh --seed` drops **every** table on that connection.
    To keep settings values, first use the beta version to run
    `php artisan settings:export > settings.json`. Protect the archive and
-   preserve the application key used to encrypt it.
+   preserve the keys used to encrypt its secret values.
 2. Run `php artisan migrate:fresh --seed` with the new package installed. If
    you saved an archive, validate it with
    `php artisan settings:import settings.json --dry-run` and restore it with
