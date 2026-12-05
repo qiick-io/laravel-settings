@@ -25,9 +25,9 @@ on a beta.
 If the product owns populated tables, keep the data and follow the
 [product-owned migration steps](#adopting-settings-in-externa-1x).
 
-## Code-quality renames in the next release
+## Unreleased code-quality renames
 
-Class names and namespaces changed before 1.0; behaviour, configuration keys and Artisan command signatures did not. No deprecated aliases ship, so beta adopters must update imports, type hints and container bindings:
+These class and namespace changes are already on `develop`. They preserve behaviour, configuration keys and Artisan command signatures. No deprecated aliases ship, so beta adopters must update imports, type hints and container bindings:
 
 | Before | After |
 | --- | --- |
@@ -45,7 +45,7 @@ Class names and namespaces changed before 1.0; behaviour, configuration keys and
 
 The beta helpers `SettingsConfig::defaultMigrationLoading()` and `SettingsConfig::defaultStrictEncryption()` are removed before the RC; a published config that still calls them must use `true` directly. Internal names also changed without affecting callers: `SettingsConfig::boolean()` is now `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument is now `shouldIncludeSecretFlags`. `ScopeRegistry::register()` keeps its `instanceLike` argument name, so calls such as `register('project', instanceLike: true)` keep working; a development build that briefly renamed it to `isInstanceLike` is not supported.
 
-## 0.1.0-beta.2 to the next release
+## 0.1.0-beta.2 to develop
 
 - **Scope ID writes (pre-RC).** Remove `settings.columns.legacy_scope_id` from published config. Writes and archive restores use the canonical string identifier in `settings.columns.scope_id`. If you enabled the bridge on a product-owned table, back up the table, verify that each row has the correct canonical ID, and switch product readers and writers to that column before upgrading. Make sure inserts can omit the old numeric column. This removal requires no schema change of its own for package-managed tables. Existing archives still restore.
 
