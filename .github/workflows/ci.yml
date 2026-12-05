@@ -225,7 +225,7 @@ jobs:
         run: test "$SHARDS_RESULT" = success
 
   app-ui-drift:
-    uses: qiick-io/app-ui/.github/workflows/drift-check.yml@3c8b3c2c132dbcf7af86f9ab11599c780cd2a32b # develop after #225
+    uses: qiick-io/app-ui/.github/workflows/drift-check.yml@7b508f81e9c12b4b1156dc11901090b7703e8b0f # app-ui #360
     with:
       standards: true
       registry: false
