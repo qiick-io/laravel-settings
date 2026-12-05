@@ -15,7 +15,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Upgrade notes
 
-- Public class names, namespaces and command class names changed before 1.0; update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-in-the-next-release). No aliases ship and Artisan signatures are unchanged.
+- Public class names, namespaces and command class names changed before 1.0; update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#unreleased-code-quality-renames). No aliases ship and Artisan signatures are unchanged.
 - `create_settings_table` gains a nullable `updated_by` column, NO PAD binary collations on MySQL and MariaDB, and `dateTime` instead of `TIMESTAMP` date columns. Recreate the database before 1.0; do not add product migrations for changes to a create migration. See [UPGRADING.md](UPGRADING.md#010-beta2-to-develop).
 - Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
 
