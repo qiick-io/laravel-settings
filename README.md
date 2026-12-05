@@ -18,7 +18,7 @@ Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
 ## Requirements
 
-PHP 8.3 or later in the 8.x series, and Laravel 12 or 13.
+PHP 8.4 or later in the 8.x series, and Laravel 12 or 13.
 
 ## Installation
 
@@ -135,6 +135,8 @@ How each design standard is met: [docs/standards-traceability.md](docs/standards
 
 - [Public API and deprecation policy](docs/public-api.md)
 - [Security policy](SECURITY.md)
+- [Security checklist](docs/security-checklist.md)
+- [Dependency register](docs/dependencies.md)
 - [Reference schema](docs/reference-schema.md)
 - [Upgrade guide](UPGRADING.md)
 
