@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Database\MySqlConnection;
+use Qiick\Settings\Support\StorageIdentifier;
 
 // Current live contract, including the configurable key of an adopted table.
 $driver = $connection->getDriverName();
@@ -25,11 +26,16 @@ return [
             'organisation_key' => $driver !== 'pgsql',
         ],
         'attributes' => array_replace_recursive($caseExactColumns, [
+            $scopeIdColumn => ['type_name' => 'varchar'],
+            'encryption' => ['type_name' => 'varchar'],
             'organisation_key' => ['generation' => 'stored'],
             'created_at' => ['type_name' => $dateTimeType, 'default' => null],
             'updated_at' => ['type_name' => $dateTimeType, 'default' => null],
         ]),
-        'minimumWidths' => ['encryption' => 64],
+        'minimumWidths' => [
+            $scopeIdColumn => StorageIdentifier::MAX_SCOPE_ID_LENGTH,
+            'encryption' => StorageIdentifier::MAX_ENCRYPTION_DRIVER_LENGTH,
+        ],
         'indexes' => [
             'primary' => [['id']],
             'unique' => [$settingsKey],

@@ -5,11 +5,13 @@ declare(strict_types=1);
 use Illuminate\Auth\GenericUser;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Data\SettingChangeData;
 use Qiick\Settings\Definition;
+use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Laravel\SettingsServiceProvider;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Support\NullSettingsChangeRecorder;
@@ -62,9 +64,12 @@ it('binds a recorder that keeps nothing by default', function (): void {
 });
 
 it('records created, updated and cleared values with the revision, organisation and actor', function (): void {
+    Event::fake([SettingsUpdatedEvent::class]);
     $settings = app(SettingsContract::class);
-    $scope = ScopeRef::userInOrganisation(new GenericUser(['id' => '042']), 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
-    auth()->guard()->setUser(new GenericUser(['id' => '042', 'public_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b']));
+    $publicId = 'e8c6c069-4527-41da-9483-c65bbdad5d6b';
+    $user = new GenericUser(['id' => 4711, 'public_id' => strtoupper($publicId)]);
+    $scope = ScopeRef::userInOrganisation($user, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    auth()->guard()->setUser($user);
 
     $settings->set(['name' => 'first', 'limit' => 3], $scope);
     $settings->set(['name' => 'second'], $scope);
@@ -79,13 +84,74 @@ it('records created, updated and cleared values with the revision, organisation 
         ['limit', 'cleared', 3, null, 3],
     ])
         ->and($changes[0]->scope)->toBe('user')
-        ->and($changes[0]->scopeId)->toBe('042')
+        ->and($changes[0]->scopeId)->toBe($publicId)
         ->and($changes[0]->organisationId)->toBe('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee')
         ->and($changes[0]->group)->toBe('app')
         ->and($changes[0]->isSecret)->toBeFalse()
-        ->and($changes[0]->actorPublicId)->toBe('e8c6c069-4527-41da-9483-c65bbdad5d6b')
+        ->and($changes[0]->actorPublicId)->toBe($publicId)
+        ->and(DB::table('settings')->distinct()->pluck('scope_id')->all())->toBe([$publicId])
         ->and(array_column($this->recorder->records, 'transactionLevel'))->each->toBeGreaterThan(0);
+    Event::assertDispatched(SettingsUpdatedEvent::class, fn (SettingsUpdatedEvent $event): bool => $event->scope->id === $publicId
+        && $event->scope->organisationId === $scope->organisationId
+        && $event->keys === ['name', 'limit']);
 });
+
+it('records a clear on an absent key and advances revisions for repeated writes', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->forget('name');
+    $settings->set(['name' => 'same']);
+    $settings->set(['name' => 'same']);
+    $settings->forget('name');
+    $settings->forget('name');
+
+    $changes = array_column($this->recorder->records, 'change');
+    expect(array_map(fn (SettingChangeData $change): array => [$change->operation, $change->oldValue, $change->newValue, $change->revision], $changes))->toBe([
+        ['created', null, null, 1],
+        ['updated', null, 'same', 2],
+        ['updated', 'same', 'same', 3],
+        ['cleared', 'same', null, 4],
+        ['cleared', null, null, 5],
+    ])
+        ->and(DB::table('settings')->count())->toBe(1);
+});
+
+it('records the committed value even when an InnoDB transaction already holds an older snapshot', function (bool $hasExistingRow): void {
+    $settings = app(SettingsContract::class);
+    $primary = DB::connection();
+    config(['database.connections.recorder_concurrent' => $primary->getConfig()]);
+    $concurrent = DB::connection('recorder_concurrent');
+
+    if ($hasExistingRow) {
+        $settings->set(['name' => 'snapshot value']);
+    }
+
+    $primary->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    $primary->beginTransaction();
+
+    try {
+        $snapshotValue = $hasExistingRow ? '"snapshot value"' : null;
+        $primaryRows = $primary->table('settings')->where('key', 'name');
+        expect($primaryRows->value('value'))->toBe($snapshotValue);
+
+        $concurrent->table('settings')->upsert([[
+            'scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'name',
+            'value' => '"concurrent value"', 'revision' => 2,
+            'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+        ]], ['scope', 'scope_id', 'organisation_key', 'group', 'key'], ['value', 'revision']);
+        expect($primaryRows->value('value'))->toBe($snapshotValue);
+
+        $settings->set(['name' => 'new value'], expectedRevision: 2);
+        $change = array_last($this->recorder->records)['change'];
+        expect([$change->operation, $change->oldValue, $change->newValue, $change->revision])
+            ->toBe(['updated', 'concurrent value', 'new value', 3]);
+    } finally {
+        $primary->rollBack();
+        DB::purge('recorder_concurrent');
+    }
+})->with(['existing row' => [true], 'new row' => [false]])->skip(
+    fn () => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true),
+    'Requires two InnoDB connections with repeatable-read isolation.',
+);
 
 it('masks secret values and never hands over plaintext or ciphertext', function (): void {
     $settings = app(SettingsContract::class);

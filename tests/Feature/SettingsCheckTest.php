@@ -98,9 +98,20 @@ it('rejects live schema drift after the migration was recorded', function (Closu
     'narrow encryption marker' => [
         static function (): void {
             Schema::table('settings', static fn (Blueprint $table) => $table->dropColumn('encryption'));
-            DB::statement('ALTER TABLE settings ADD COLUMN encryption VARCHAR(63) NULL');
+            DB::statement('ALTER TABLE settings ADD COLUMN encryption VARCHAR(64) NULL');
         },
-        'Column [settings.encryption] must hold at least 64 characters',
+        'Column [settings.encryption] must hold at least 255 characters',
+    ],
+    'wrong encryption marker type' => [
+        static fn () => Schema::table('settings', static fn (Blueprint $table) => $table->integer('encryption')->nullable()->change()),
+        'Column [settings.encryption] must have type_name [varchar]',
+    ],
+    'narrow configured scope identifier' => [
+        static function (): void {
+            DB::statement("ALTER TABLE settings ADD COLUMN scope_ref VARCHAR(36) NOT NULL DEFAULT ''");
+            config()->set('settings.columns.scope_id', 'scope_ref');
+        },
+        'Column [settings.scope_ref] must hold at least 64 characters',
     ],
     'unique key' => [
         static fn () => Schema::table('settings', static function (Blueprint $table): void {
@@ -129,7 +140,7 @@ it('accepts a configured scope identifier and the minimum encryption width', fun
         Schema::table('settings', static fn (Blueprint $table) => $table->renameColumn('scope_id', 'scope_ref'));
         config()->set('settings.columns.scope_id', 'scope_ref');
         Schema::table('settings', static fn (Blueprint $table) => $table->dropColumn('encryption'));
-        DB::statement('ALTER TABLE settings ADD COLUMN encryption VARCHAR(64) NULL');
+        DB::statement('ALTER TABLE settings ADD COLUMN encryption VARCHAR(255) NULL');
 
         $this->artisan('settings:check')->assertSuccessful();
     } finally {

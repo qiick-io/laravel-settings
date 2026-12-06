@@ -13,7 +13,7 @@ use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
  * a non-null value is the string `[redacted]` and null stays null, so a history
  * shows that a secret was set, changed or cleared and never its plaintext or
  * ciphertext. `scopeId` is the stored scope identifier, which for the `user`
- * scope is the application's user key.
+ * scope is the owner's lowercase public UUID.
  */
 final readonly class SettingChangeData
 {

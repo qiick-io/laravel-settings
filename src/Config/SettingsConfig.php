@@ -46,7 +46,8 @@ final readonly class SettingsConfig
         }
 
         if (in_array(strtolower($column), [
-            'id', 'scope', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at',
+            'id', 'scope', 'organisation_id', 'organisation_key', 'group', 'key', 'value', 'encryption',
+            'value_version', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at',
         ], true)) {
             throw new InvalidArgumentException("{$key} must differ from the other settings columns.");
         }

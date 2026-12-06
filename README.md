@@ -59,7 +59,7 @@ Secret definitions use `string()->secret()` and have a null default. The package
 
 ### Organisation scopes
 
-`ScopeRef::userInOrganisation($user, $organisationUuid)` addresses a user's settings inside one organisation; `ScopeRef::user($user)` stays their global settings, and both can coexist. `ScopeRef::organisation($uuid)` is the organisation's own settings. The organisation is part of the natural key, so each is its own group with its own revision.
+`ScopeRef::userInOrganisation($user, $organisationUuid)` addresses a user's settings inside one organisation. `ScopeRef::user($user)` addresses their global settings. Both use the user's `public_id` UUID. `ScopeRef::organisation($uuid)` addresses the organisation's own settings. The organisation is part of the natural key, so each group has its own revision.
 
 ### History
 
@@ -91,7 +91,7 @@ Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's er
 
 ### Encryption format and key rotation
 
-A secret's `encryption` column names its format: `v2:<cipher>:<key id>`, where `<cipher>` is the `app.cipher` it was written with and `<key id>` a 16-hex one-way fingerprint of the `APP_KEY` that wrote it. Reads take that key from `APP_KEY` / `APP_PREVIOUS_KEYS` and that cipher, so a key rotation or an `app.cipher` change keeps every row readable without a table migration. Rows written before this format carry `laravel-v1`, a bare Laravel payload read with the current `app.cipher`, `APP_KEY` and `APP_PREVIOUS_KEYS`. Any other marker, an unsupported cipher or a key id no configured key matches fails closed (`UndecryptableSettingException`).
+New secrets require `app.cipher` to be AES-256-CBC or AES-256-GCM. `settings:check` fails on other ciphers. A secret's `encryption` column names its format: `v2:<cipher>:<key id>`, where `<cipher>` is the `app.cipher` it was written with and `<key id>` a 16-hex one-way fingerprint of the `APP_KEY` that wrote it. Reads take that key from `APP_KEY` / `APP_PREVIOUS_KEYS` and that cipher, so a key rotation or a change between AES-256 ciphers keeps those rows readable without a table migration. Rows written before this format carry `laravel-v1`, a bare Laravel payload read with the current `app.cipher`, `APP_KEY` and `APP_PREVIOUS_KEYS`. Any other marker, an unsupported cipher or a key id no configured key matches fails closed (`UndecryptableSettingException`).
 
 To rotate `APP_KEY`:
 
@@ -99,7 +99,7 @@ To rotate `APP_KEY`:
 2. `php artisan settings:reencrypt --dry-run` counts rows under a previous key, an old cipher or `laravel-v1`; `php artisan settings:reencrypt` moves them to the current marker under the group write lock. It exits non-zero, without printing a value, when a row cannot be read.
 3. Run `settings:verify`, and once a dry run reports `0` rows, remove the old key from `APP_PREVIOUS_KEYS`. Keep that key with any export or database backup taken before step 2: restoring it needs the key it was encrypted with.
 
-To change `app.cipher`, run `settings:reencrypt` first so no `laravel-v1` row is left (it names no cipher and is read with the current one), then change the cipher (with a key of the length it needs, keeping the old key in `APP_PREVIOUS_KEYS` if it changes) and run `settings:reencrypt` again. A later format version ships as a reader first and becomes the writer one release later, so a rollback still reads every row.
+To change between supported write ciphers, run `settings:reencrypt` first so no `laravel-v1` row is left (it names no cipher and is read with the current one), then change the cipher (keep the old key in `APP_PREVIOUS_KEYS` if it changes) and run `settings:reencrypt` again. For AES-128 beta rows, follow the [beta upgrade steps](UPGRADING.md#upgrading-from-a-beta). A later format version ships as a reader first and becomes the writer one release later, so a rollback still reads every row.
 
 ```bash
 php artisan settings:export > settings.json
@@ -117,14 +117,14 @@ The JSON export contains ciphertext bound to the current `APP_KEY`; export refus
 
 | Threat | Control | Checklist |
 | --- | --- | --- |
-| Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, group, key) with case-sensitive identity on every engine | S1 |
+| Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, organisation key, group, key) with case-sensitive identity on every engine | S1 |
 | A secret leaks into a page, log, exception or memo | `forEdit()` exposes `has_<key>` only; `Secret` redacts every representation; the memo holds ciphertext | S2 |
 | A declared secret is stored in plaintext | writes encrypt (`encryption = v2:<cipher>:<key id>`); `settings:verify` fails on a plaintext row | S3 |
 | Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data | S6 |
 | A rolled-back write poisons the memo | the memo is invalidated after the outer commit only | S7 |
-| Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, ID and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest` |
+| Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, scope ID, organisation ID when present, and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest` |
 | Key rotation breaks secrets | `APP_PREVIOUS_KEYS` keeps them readable; `settings:reencrypt` moves rows under the group lock | S9 |
 | An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSettingException`; non-strict reads it as absent | S10 |
 | A partial write or restore | multi-group writes, archive imports and the eraser each run in one transaction; an import validates the whole file before writing | `SettingsRuntimeTest`, `SettingsArchiveTest` |

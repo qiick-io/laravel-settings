@@ -57,11 +57,11 @@ it('hashes the organisation into the bucket of a per-organisation group', functi
     $connection->shouldReceive('getDriverName')->once()->andReturn('pgsql');
     $query = Mockery::mock(Builder::class);
     $connection->shouldReceive('table')->with('settings_write_locks')->once()->andReturn($query);
-    // The global group of the same user hashes to bucket 3.
-    $query->shouldReceive('where')->with('id', 21)->once()->andReturnSelf();
+    // The global group of the same user hashes to bucket 43.
+    $query->shouldReceive('where')->with('id', 15)->once()->andReturnSelf();
     $query->shouldReceive('lockForUpdate')->once()->andReturnSelf();
-    $query->shouldReceive('value')->with('id')->once()->andReturn(21);
-    $query->shouldReceive('update')->with(['id' => 21])->once()->andReturn(1);
+    $query->shouldReceive('value')->with('id')->once()->andReturn(15);
+    $query->shouldReceive('update')->with(['id' => 15])->once()->andReturn(1);
 
-    (new SettingsWriteLock)->acquire($connection, ScopeRef::of('user', '042', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'), ['app']);
+    (new SettingsWriteLock)->acquire($connection, ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'), ['app']);
 });

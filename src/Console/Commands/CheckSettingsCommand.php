@@ -12,6 +12,7 @@ use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Database\SettingsSchemaService;
 use Qiick\Settings\Database\SettingsWriteLock;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /** @internal Checks package configuration and the live schema before deployment. */
@@ -26,6 +27,7 @@ final class CheckSettingsCommand extends Command
         try {
             $config->shouldLoadMigrations();
             $config->validateStorageOptions();
+            SecretEnvelope::cipherForWrites();
             $definitions->definitions();
         } catch (InvalidArgumentException $exception) {
             $this->error($exception->getMessage());

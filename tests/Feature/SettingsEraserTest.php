@@ -18,6 +18,7 @@ use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Events\SubjectErasedEvent;
 use Qiick\Settings\Export\SettingsExporter;
 use Qiick\Settings\ScopeRef;
+use Qiick\Settings\ScopeRegistry;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -79,17 +80,17 @@ it('classifies all package columns for fleet erasure', function (): void {
 
 it('deletes exactly the person’s settings and memo in either full erasure mode', function (string $mode): void {
     $settings = app(SettingsContract::class);
-    $person = ScopeRef::of('user', '042');
-    $other = ScopeRef::of('user', '42');
+    $person = ScopeRef::of('user', erasedSettingsUserPublicId());
+    $other = ScopeRef::of('user', 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d');
     $organisation = ScopeRef::organisation(erasedSettingsUserPublicId());
     $settings->set(['name' => 'synthetic person name', 'token' => 'synthetic person secret'], $person);
     $settings->set(['name' => 'other person'], $other);
     $settings->set(['name' => 'organisation'], $organisation);
     $settings->set(['name' => 'global']);
-    DB::table('settings')->where('scope', 'user')->where('scope_id', '042')->update([
+    DB::table('settings')->where('scope', 'user')->where('scope_id', $person->id)->update([
         'metadata' => json_encode(['private' => [erasedSettingsUserPublicId()]], JSON_THROW_ON_ERROR),
     ]);
-    $otherRows = DB::table('settings')->where('scope_id', '!=', '042')->orderBy('id')->get()->all();
+    $otherRows = DB::table('settings')->whereNot(fn ($query) => $query->where('scope', 'user')->where('scope_id', $person->id))->orderBy('id')->get()->all();
     expect($settings->string('name', $person))->toBe('synthetic person name')
         ->and($settings->secret('token', $person)->reveal())->toBe('synthetic person secret');
     Event::fake([SubjectErasedEvent::class, SettingsUpdatedEvent::class]);
@@ -124,7 +125,7 @@ it('deletes exactly the person’s settings and memo in either full erasure mode
 
 it('nulls the person’s authorship of settings in other scopes and keeps the values', function (string $mode): void {
     $settings = app(SettingsContract::class);
-    $person = ScopeRef::of('user', '042');
+    $person = ScopeRef::of('user', erasedSettingsUserPublicId());
     $this->actingAs(new GenericUser(['id' => '042', 'public_id' => strtoupper(erasedSettingsUserPublicId())]));
     $settings->set(['name' => 'own value'], $person);
     $settings->set(['name' => 'instance value']);
@@ -132,7 +133,7 @@ it('nulls the person’s authorship of settings in other scopes and keeps the va
     $this->actingAs(new GenericUser(['id' => '42', 'public_id' => 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d']));
     // A row authored under the person's internal key, as no writer stores it, is not the person's authorship.
     DB::table('settings')->insert(['scope' => 'instance', 'group' => 'legacy', 'key' => 'name', 'updated_by' => '042', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
-    $settings->set(['name' => 'other author'], ScopeRef::of('user', '42'));
+    $settings->set(['name' => 'other author'], ScopeRef::of('user', 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d'));
     $authoredRows = fn () => DB::table('settings')->orderBy('id')->get(['scope', 'value', 'updated_by', 'revision', 'updated_at'])->all();
     $before = $authoredRows();
     $eraser = app(SettingsEraser::class);
@@ -157,9 +158,9 @@ it('erases only the person’s rows of one organisation and keeps their global a
     $settings = app(SettingsContract::class);
     $erasedOrganisation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     $otherOrganisation = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
-    $global = ScopeRef::of('user', '042');
-    $inErased = ScopeRef::of('user', '042', $erasedOrganisation);
-    $inOther = ScopeRef::of('user', '042', $otherOrganisation);
+    $global = ScopeRef::of('user', erasedSettingsUserPublicId());
+    $inErased = ScopeRef::of('user', erasedSettingsUserPublicId(), $erasedOrganisation);
+    $inOther = ScopeRef::of('user', erasedSettingsUserPublicId(), $otherOrganisation);
     $settings->set(['name' => 'global user settings'], $global);
     $settings->set(['name' => 'erased organisation'], $inErased);
     $settings->set(['name' => 'other organisation'], $inOther);
@@ -178,7 +179,7 @@ it('erases only the person’s rows of one organisation and keeps their global a
 it('dispatches a zero report when the only memo entry is an empty group', function (): void {
     Event::fake([SubjectErasedEvent::class]);
     $settings = app(SettingsContract::class);
-    expect($settings->string('name', ScopeRef::of('user', '042')))->toBeNull();
+    expect($settings->string('name', ScopeRef::of('user', erasedSettingsUserPublicId())))->toBeNull();
     $report = app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete');
     $empty = ['deleted' => 0, 'anonymised' => 0, 'kept' => 0, 'reason' => null];
     expect($report->changed())->toBe(0)->and($report->stores)->toBe(['settings' => $empty, 'cache:settings' => $empty]);
@@ -187,7 +188,7 @@ it('dispatches a zero report when the only memo entry is an empty group', functi
 
 it('clears memo and dispatches only after a caller’s transaction commits', function (): void {
     $settings = app(SettingsContract::class);
-    $person = ScopeRef::of('user', '042');
+    $person = ScopeRef::of('user', erasedSettingsUserPublicId());
     $settings->set(['name' => 'still set'], $person);
     expect($settings->string('name', $person))->toBe('still set');
     $seen = [];
@@ -222,7 +223,7 @@ it('clears memo and dispatches only after a caller’s transaction commits', fun
 
 it('rolls back a failed delete and keeps personal data out of the query exception', function (): void {
     $settings = app(SettingsContract::class);
-    $person = ScopeRef::of('user', '042');
+    $person = ScopeRef::of('user', erasedSettingsUserPublicId());
     $settings->set(['name' => 'synthetic personal value'], $person);
     expect($settings->string('name', $person))->toBe('synthetic personal value');
     Event::fake([SubjectErasedEvent::class]);
@@ -249,8 +250,8 @@ it('exports and erases the exact subject from the configured scope ID column', f
     Schema::table('settings', fn ($table) => $table->renameColumn('scope_id', 'scope_ref'));
     config(['settings.columns.scope_id' => 'scope_ref']);
     $settings = app(SettingsContract::class);
-    $settings->set(['name' => 'erase'], ScopeRef::of('user', '042'));
-    $settings->set(['name' => 'keep'], ScopeRef::of('user', '42'));
+    $settings->set(['name' => 'erase'], ScopeRef::of('user', erasedSettingsUserPublicId()));
+    $settings->set(['name' => 'keep'], ScopeRef::of('user', 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d'));
 
     $publicId = erasedSettingsUserPublicId();
     $export = app(SettingsExporter::class)->export('042', $publicId);
@@ -259,7 +260,21 @@ it('exports and erases the exact subject from the configured scope ID column', f
 
     $report = app(SettingsEraser::class)->erase('042', $publicId, 'delete');
     expect($report->stores['settings']['deleted'])->toBe(1)
-        ->and(DB::table('settings')->pluck('scope_ref')->all())->toBe(['42']);
+        ->and(DB::table('settings')->pluck('scope_ref')->all())->toBe(['a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d']);
+});
+
+it('leaves custom person-keyed scopes to the product’s data lifecycle', function (): void {
+    app(ScopeRegistry::class)->register('member');
+    app()->instance('member-settings-schema', new ArraySettingsSchema([Definition::string('nickname')->scopes('member')]));
+    app()->tag('member-settings-schema', SettingsSchemaContract::class);
+    $settings = app(SettingsContract::class);
+    $memberScope = ScopeRef::of('member', '4711');
+    $settings->set(['nickname' => 'synthetic member setting'], $memberScope);
+
+    expect(app(SettingsExporter::class)->export('4711', erasedSettingsUserPublicId(), [erasedSettingsUserPublicId()])['settings']['rows'])->toBe([])
+        ->and(app(SettingsEraser::class)->erase('4711', erasedSettingsUserPublicId(), 'delete', identifiers: ['4711'])->stores['settings']['deleted'])->toBe(0)
+        ->and($settings->string('nickname', $memberScope))->toBe('synthetic member setting')
+        ->and(DB::table('settings')->count())->toBe(1);
 });
 
 it('rejects malformed fleet erasure arguments without quoting those arguments', function (array $arguments, string $message): void {

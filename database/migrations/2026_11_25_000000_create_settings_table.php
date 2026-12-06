@@ -48,18 +48,18 @@ return new class extends Migration
 
             $table->id();
             $table->string('scope', 32);
-            $table->string('scope_id', 36)->default('');
+            $table->string('scope_id', 64)->default('');
             $table->uuid('organisation_id')->nullable();
             $table->string('group', 64);
             $table->string('key', 191);
             $table->json('value')->nullable();
             // `v2:<cipher>:<key id>` (31 characters today) or the legacy `laravel-v1`;
-            // 64 leaves room for a longer cipher name or a later format version.
-            $table->string('encryption', 64)->nullable();
+            // Leave room for longer algorithm names and key references in future envelopes.
+            $table->string('encryption', 255)->nullable();
             $table->smallInteger('value_version')->default(1);
             $table->unsignedInteger('revision')->default(1);
             $table->json('metadata')->nullable();
-            // The user key of the last authenticated writer; no foreign key, because the package does not own the users table.
+            // The last writer's public UUID; the package does not own an actor table for a foreign key.
             $table->string('updated_by', 36)->nullable();
             $table->dateTime('created_at');
             $table->dateTime('updated_at');

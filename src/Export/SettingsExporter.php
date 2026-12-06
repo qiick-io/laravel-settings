@@ -41,7 +41,8 @@ final readonly class SettingsExporter
      *
      * Own-scope rows are reported in full with the person's public UUID as their scope
      * ID; another owner's rows are reduced to the natural key and `updated_at`, with a
-     * public scope ID where one exists and null for another user's internal scope ID.
+     * public scope ID for an organisation and null for another user or a custom owner.
+     * The internal user key is accepted for fleet compatibility. The public UUID matches ownership.
      * No lock is taken, no event is dispatched and neither the table nor the memo is
      * changed, and the memo is never read. Unknown public IDs are validated but unused: this package identifies
      * settings by their natural key, not by a public UUID per row. With an organisation,
@@ -74,8 +75,8 @@ final readonly class SettingsExporter
         try {
             $rows = $this->table->connection()->table(Setting::TABLE)
                 ->select('scope', $scopeColumn, 'organisation_id', 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
-                ->where(static function (Builder $query) use ($scopeColumn, $userId, $publicId): void {
-                    $query->where('scope', 'user')->where($scopeColumn, $userId)
+                ->where(static function (Builder $query) use ($scopeColumn, $publicId): void {
+                    $query->where('scope', 'user')->where($scopeColumn, $publicId)
                         ->orWhere('updated_by', $publicId);
                 })
                 ->when($organisationKey !== null, static fn (Builder $query): Builder => $query->where('organisation_id', $organisationKey))
@@ -92,9 +93,7 @@ final readonly class SettingsExporter
         $definitions = $this->definitions->definitions();
 
         foreach ($rows as $row) {
-            $isOwnScope = $row->scope === 'user'
-                && is_string($row->{$scopeColumn})
-                && $row->{$scopeColumn} === $userId;
+            $isOwnScope = $row->scope === 'user' && $row->{$scopeColumn} === $publicId;
 
             if (! $isOwnScope) {
                 // Value and metadata can belong to the other owner; erasure only clears
@@ -118,7 +117,6 @@ final readonly class SettingsExporter
 
             $settingsRows[] = [
                 'scope' => $this->scalar($row->scope),
-                // The stored user scope ID is internal; the public UUID identifies the owner.
                 'scope_id' => $publicId,
                 'organisation_id' => $this->scalar($row->organisation_id),
                 'group' => $this->scalar($row->group),
@@ -163,8 +161,8 @@ final readonly class SettingsExporter
     }
 
     /**
-     * Only instance-like and organisation scopes have public scope IDs. User keys and
-     * custom scope identifiers can be internal, so the package must not disclose them.
+     * Disclose the public organisation UUID or the empty instance-like identifier.
+     * Another user's UUID and custom scope identifiers may identify another owner.
      */
     private function publicScopeId(mixed $scope, mixed $scopeId): ?string
     {

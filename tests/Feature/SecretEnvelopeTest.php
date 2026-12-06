@@ -63,6 +63,39 @@ it('writes the v2 marker and reads legacy laravel-v1 rows side by side', functio
         ->and($settings->forEdit('app'))->toMatchArray(['has_token' => true, 'has_legacy' => true]);
 });
 
+it('rejects AES-128 for new writes and deploys while preserving reads with the existing key', function (string $cipher): void {
+    $previousKey = random_bytes(16);
+    useSettingsEncryptionKeys($previousKey, cipher: $cipher);
+    $keyFingerprint = substr(hash_hmac('sha256', 'qiick-settings-key-id', $previousKey), 0, 16);
+    $previousEncrypter = new Encrypter($previousKey, $cipher);
+    insertLegacySecret('legacy', 'synthetic legacy value', $previousEncrypter);
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'group' => 'app', 'key' => 'token',
+        'encryption' => 'v2:'.strtolower($cipher).':'.$keyFingerprint,
+        'value' => json_encode($previousEncrypter->encryptString('synthetic beta value'), JSON_THROW_ON_ERROR),
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    $settings = app(SettingsContract::class);
+    $diagnostic = 'app.cipher must be AES-256-CBC or AES-256-GCM for settings encryption.';
+    $this->artisan('settings:check')->expectsOutput($diagnostic)->assertFailed();
+    expect(fn () => $settings->set(['token' => 'rejected write']))->toThrow(InvalidArgumentException::class, $diagnostic)
+        ->and($settings->secret('token')?->reveal())->toBe('synthetic beta value')
+        ->and($settings->secret('legacy')?->reveal())->toBe('synthetic legacy value');
+    $this->artisan('settings:verify')->assertSuccessful();
+
+    useSettingsEncryptionKeys($this->newKey, cipher: 'AES-256-GCM');
+    $this->artisan('settings:check')->assertSuccessful();
+    $settings->set(['token' => 'synthetic replacement value']);
+    expect(DB::table('settings')->where('key', 'token')->value('encryption'))->toStartWith('v2:aes-256-gcm:');
+})->with(['AES-128-CBC', 'aes-128-gcm']);
+
+it('reports a malformed cipher setting during the deploy check', function (): void {
+    config(['app.cipher' => null]);
+
+    $this->artisan('settings:check')->expectsOutputToContain('app.cipher must be AES-256')->assertFailed();
+});
+
 it('reads a previous APP_KEY by key id, and fails closed once the key is gone', function (): void {
     app(SettingsContract::class)->set(['token' => 'synthetic rotated value']);
 

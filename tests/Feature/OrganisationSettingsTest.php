@@ -38,7 +38,7 @@ beforeEach(function (): void {
         Definition::json('layout')->scopes('user')->version(2, fn (mixed $value, int $storedVersion): array => ['columns' => $value]),
     ]));
     app()->tag('organisation-settings-schema', SettingsSchemaContract::class);
-    $this->user = new GenericUser(['id' => '042']);
+    $this->user = new GenericUser(['id' => '042', 'public_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b']);
 });
 
 it('stores a user’s global settings and their settings in each organisation as separate groups', function (): void {
@@ -69,6 +69,36 @@ it('stores an organisation scope under its own organisation', function (): void 
         ->and(ScopeRef::of('organisation', SETTINGS_ORGANISATION, strtoupper(SETTINGS_ORGANISATION)))->toEqual(ScopeRef::organisation(SETTINGS_ORGANISATION));
 });
 
+it('clears a value without deleting its row and purges organisation rows by immutable ID', function (): void {
+    $settings = app(SettingsContract::class);
+    $organisation = ScopeRef::organisation(SETTINGS_ORGANISATION);
+    $settings->set(['theme' => 'dark'], $organisation);
+    $settings->forget('theme', $organisation);
+    $settings->set(['nickname' => 'work'], ScopeRef::userInOrganisation($this->user, SETTINGS_ORGANISATION));
+    $settings->set(['nickname' => 'elsewhere'], ScopeRef::userInOrganisation($this->user, SETTINGS_OTHER_ORGANISATION));
+    $settings->set(['nickname' => 'global'], ScopeRef::user($this->user));
+
+    $clearedRow = DB::table('settings')->where('organisation_id', SETTINGS_ORGANISATION)->where('scope', 'organisation')->first();
+    expect($clearedRow->value)->toBeNull()->and((int) $clearedRow->revision)->toBe(2);
+
+    expect(DB::delete('DELETE FROM settings WHERE organisation_id = ?', [SETTINGS_ORGANISATION]))->toBe(2)
+        ->and(DB::table('settings')->orderBy('id')->pluck('organisation_id')->all())->toBe([SETTINGS_OTHER_ORGANISATION, null]);
+});
+
+it('reads each organisation secret by the organisation UUID and never inherits it into another organisation', function (): void {
+    $settings = app(SettingsContract::class);
+    $first = ScopeRef::organisation(SETTINGS_ORGANISATION);
+    $other = ScopeRef::organisation(SETTINGS_OTHER_ORGANISATION);
+    $settings->set(['api_token' => 'synthetic first value'], $first);
+    expect($settings->secret('api_token', $other))->toBeNull();
+
+    $settings->set(['api_token' => 'synthetic other value'], $other);
+    expect($settings->secret('api_token', $other)?->reveal())->toBe('synthetic other value')
+        ->and($settings->secret('api_token', $first)?->reveal())->toBe('synthetic first value')
+        ->and(fn () => ScopeRef::organisation('organisation-slug'))->toThrow(InvalidArgumentException::class);
+    $this->artisan('settings:verify')->assertSuccessful();
+});
+
 it('refuses an organisation on scopes that cannot carry one', function (Closure $build): void {
     app(ScopeRegistry::class)->register('site', instanceLike: true);
 
@@ -78,7 +108,7 @@ it('refuses an organisation on scopes that cannot carry one', function (Closure 
     'organisation' => fn () => ScopeRef::organisation(SETTINGS_ORGANISATION)->inOrganisation(SETTINGS_OTHER_ORGANISATION),
     'custom instance-like' => fn () => ScopeRef::of('site', '', SETTINGS_ORGANISATION),
     'organisation that is not its own' => fn () => ScopeRef::of('organisation', SETTINGS_ORGANISATION, SETTINGS_OTHER_ORGANISATION),
-    'non-UUID organisation' => fn () => ScopeRef::user(new GenericUser(['id' => '042']))->inOrganisation('not-a-uuid'),
+    'non-UUID organisation' => fn () => ScopeRef::user(new GenericUser(['id' => '042', 'public_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b']))->inOrganisation('not-a-uuid'),
 ]);
 
 it('inherits from the organisation, then the instance, then the default, only when declared', function (): void {
@@ -148,6 +178,17 @@ it('reads the default and reports a row newer than its definition', function ():
         ->and($reported)->toHaveCount(1)
         ->and($reported[0])->toBeInstanceOf(SettingTypeMismatchException::class)
         ->and($reported[0]->getMessage())->toBe('Stored setting layout has an unknown value version.');
+});
+
+it('uses the declared boolean default after a rollback to an older value definition', function (): void {
+    app()->instance('security-settings-schema', new ArraySettingsSchema([Definition::bool('two_factor_required')->default(false)]));
+    app()->tag('security-settings-schema', SettingsSchemaContract::class);
+    $settings = app(SettingsContract::class);
+    $settings->set(['two_factor_required' => true]);
+    DB::table('settings')->where('key', 'two_factor_required')->update(['value_version' => 2]);
+    app()->forgetScopedInstances();
+
+    expect(app(SettingsContract::class)->bool('two_factor_required'))->toBeFalse();
 });
 
 it('refuses a value version on a secret or outside the column range', function (Closure $declare): void {

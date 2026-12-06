@@ -11,17 +11,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `Definition::version($version, $upcaster)` and `settings.value_version`: older value shapes are upcast on read; a newer row reads the default and reports `SettingTypeMismatchException`.
 - `SettingsChangeRecorderContract` with `SettingChangeData`, called inside the write transaction with old and new values (secrets `[redacted]`); `NullSettingsChangeRecorder` is the default binding.
 - `SettingsEraser` and `SettingsExporter` accept an organisation ID and narrow to its rows; export rows carry `organisation_id`. `OrganisationScopeUnsupportedException` is removed.
-- Archive version 2 carries `organisation_id` and `value_version`; version-1 archives still restore. `settings:check` also requires the new columns.
+- Archive version 2 carries `organisation_id` and `value_version`. Both versions accept user-scope rows with lowercase public UUIDs. `settings:check` requires the new columns.
 
 ### Upgrade notes
 
-- Public class names, namespaces and command class names changed before 1.0; update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#unreleased-code-quality-renames). No aliases ship and Artisan signatures are unchanged.
-- `create_settings_table` gains a nullable `updated_by` column, NO PAD binary collations on MySQL and MariaDB, and `dateTime` instead of `TIMESTAMP` date columns. Recreate the database before 1.0; do not add product migrations for changes to a create migration. See [UPGRADING.md](UPGRADING.md#010-beta2-to-develop).
+- Public class names, namespaces and command class names changed before 1.0. Update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-for-10).
+- Recreate the settings tables in a disposable beta database to apply the updated create migration. It widens `scope_id` to 64 characters and `encryption` to 255, adds the nullable `updated_by` column, and uses NO PAD binary collations and UTC `dateTime` columns. Before restoring a beta archive, map user-scope IDs to the owners' lowercase public UUIDs. See [Upgrading from a beta](UPGRADING.md#upgrading-from-a-beta).
 - Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
 
 ### Security
 
-- Secret settings are written with the `encryption` marker `v2:<cipher>:<key id>`, naming the cipher and a fingerprint of the `APP_KEY`, so key rotation and `app.cipher` changes keep rows readable without a table migration. `laravel-v1` rows still read; an unknown marker, cipher or key fails closed. `settings:reencrypt` also moves `laravel-v1` and old-cipher rows. `settings.encryption` is now `string(64)`; recreate the database.
+- Secret settings use the `v2:<cipher>:<key id>` marker. New writes and `settings:check` require AES-256-CBC or AES-256-GCM. Existing supported envelopes can still be read under their configured key and cipher.
+- User scopes store lowercase public UUIDs for global and per-organisation settings. Update events and change records carry the same UUIDs, and GDPR erasure and export match the owner by public UUID.
 
 ### Added
 
@@ -52,7 +53,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Removed
 
-- Removed `settings.columns.legacy_scope_id` and numeric scope ID dual writes. Writes and archive restores use the canonical string identifier configured by `settings.columns.scope_id`. See [UPGRADING.md](UPGRADING.md#010-beta2-to-develop) for existing configurations.
+- Removed `settings.columns.legacy_scope_id` and numeric scope ID dual writes. Writes and archive restores use the canonical string identifier configured by `settings.columns.scope_id`. See [UPGRADING.md](UPGRADING.md#010-beta2-to-the-10-release-candidate) for existing configurations.
+
+### Fixed
+
+- Reject a configured scope ID column that collides with organisation or value-version columns and reject edit fields that collide with secret presence flags.
+- Read the value replaced by a write from the current locked row, including when a MySQL or MariaDB caller opened an earlier repeatable-read snapshot.
 
 ### Security
 

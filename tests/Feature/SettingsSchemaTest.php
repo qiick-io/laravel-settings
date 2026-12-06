@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRegistry;
@@ -67,6 +68,31 @@ it('detects an unknown scope in a tagged definition during the deploy check', fu
         ->expectsOutput('The settings scope is not registered.')
         ->assertExitCode(1);
 });
+
+it('rejects a setting that would be replaced by a secret presence flag', function (): void {
+    $this->app->instance('editable-schema', new ArraySettingsSchema([Definition::string('has_token')->default('real value')]));
+    $this->app->instance('secret-schema', new ArraySettingsSchema([Definition::string('token')->secret()]));
+    $this->app->tag(['editable-schema', 'secret-schema'], SettingsSchemaContract::class);
+    $message = 'Setting has_token collides with the presence flag for secret token.';
+
+    $this->artisan('settings:check')->expectsOutput($message)->assertFailed();
+    expect(fn () => app(SettingsContract::class)->set(['has_token' => 'stored value']))
+        ->toThrow(InvalidArgumentException::class, $message);
+});
+
+it('allows similarly named definitions when they cannot appear together in an edit payload', function (Definition $editableDefinition): void {
+    $this->app->instance('product-schema', new ArraySettingsSchema([
+        Definition::string('token')->secret(),
+        $editableDefinition,
+    ]));
+    $this->app->tag('product-schema', SettingsSchemaContract::class);
+
+    expect(app(DefinitionRegistry::class)->definitions())->toHaveKeys(['token', 'has_token']);
+})->with([
+    'different group' => fn () => Definition::string('has_token')->in('other'),
+    'different scope' => fn () => Definition::string('has_token')->scopes('user'),
+    'another secret' => fn () => Definition::string('has_token')->secret(),
+]);
 
 it('does not expose a product exception message in the deploy check output', function (): void {
     $schema = Mockery::mock(SettingsSchemaContract::class);
