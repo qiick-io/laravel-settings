@@ -45,6 +45,9 @@ it('fails boot when a present storage option is invalid', function (string $opti
     'overlong scope column' => ['settings.columns.scope_id', str_repeat('a', 64)],
     'scope column beyond the index limit' => ['settings.columns.scope_id', str_repeat('a', 65)],
     'column expression' => ['settings.columns.scope_id', 'scope_id->name'],
+    'organisation ID column' => ['settings.columns.scope_id', 'organisation_id'],
+    'organisation key column' => ['settings.columns.scope_id', 'organisation_key'],
+    'value version column' => ['settings.columns.scope_id', 'value_version'],
 ]);
 
 it('accepts a scope column at the longest indexable name length', function (): void {
@@ -59,7 +62,10 @@ it('keeps scope column aliases separate from the other settings columns', functi
 
     expect(fn () => $this->app->make(SettingsConfig::class)->validateStorageOptions())
         ->toThrow(InvalidArgumentException::class, 'settings.columns.scope_id');
-})->with(['id', 'scope', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at']);
+})->with([
+    'id', 'scope', 'organisation_id', 'organisation_key', 'group', 'key', 'value', 'encryption',
+    'value_version', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at',
+]);
 
 it('reports the configured key if storage validation fails during the deploy check', function (): void {
     config(['settings.encryption.strict' => 'synthetic-invalid-option']);

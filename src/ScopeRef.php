@@ -65,15 +65,16 @@ final readonly class ScopeRef
         return $this->organisationId ?? '';
     }
 
+    /** Uses public_id so storage, history and events share the same public identity. */
     public static function user(Authenticatable $user): self
     {
-        $id = $user->getAuthIdentifier();
+        $publicId = data_get($user, 'public_id');
 
-        if (! is_int($id) && ! is_string($id)) {
-            throw new InvalidArgumentException('A user settings scope requires a user key.');
+        if (! is_string($publicId)) {
+            throw new InvalidArgumentException('A user settings scope requires a public_id UUID.');
         }
 
-        return self::identified('user', (string) $id);
+        return self::userPublicId($publicId);
     }
 
     /**
@@ -111,7 +112,20 @@ final readonly class ScopeRef
             return self::organisation($id);
         }
 
+        if ($scope === 'user') {
+            return self::userPublicId($id);
+        }
+
         return self::identified($scope, $id);
+    }
+
+    private static function userPublicId(string $publicId): self
+    {
+        if (! Str::isUuid($publicId)) {
+            throw new InvalidArgumentException('A user settings scope requires a public_id UUID.');
+        }
+
+        return new self('user', strtolower($publicId));
     }
 
     private static function organisationUuid(string $uuid): string

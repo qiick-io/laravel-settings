@@ -15,6 +15,7 @@ use Qiick\Settings\Database\SettingsArchive;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -25,7 +26,7 @@ beforeEach(function (): void {
     app(ScopeRegistry::class)->register('project', instanceLike: true);
     app()->instance('archive-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->default('fallback')->scopes('instance', 'user', 'project'),
-        Definition::string('token')->secret(),
+        Definition::string('token')->scopes('instance', 'organisation')->secret(),
         Definition::float('ratio')->in('display'),
     ]));
     app()->tag('archive-settings-schema', SettingsSchemaContract::class);
@@ -133,6 +134,27 @@ it('round-trips JSON metadata timestamps and ciphertext without exposing row IDs
     }
 });
 
+it('restores a shared v2 envelope in two organisation settings', function (): void {
+    $settings = app(SettingsContract::class);
+    $first = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    $other = ScopeRef::organisation('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff');
+    $envelope = SecretEnvelope::encrypt('synthetic shared setting');
+    $rows = array_map(fn (ScopeRef $scope): array => settingsArchiveRow([
+        'scope' => $scope->scope, 'scope_id' => $scope->id, 'organisation_id' => $scope->organisationId,
+        'key' => 'token', 'value' => $envelope['ciphertext'], 'encryption' => $envelope['encryption'],
+    ]), [$first, $other]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => $rows]);
+
+    try {
+        $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
+        $this->artisan('settings:verify')->assertSuccessful();
+        expect($settings->secret('token', $first)?->reveal())->toBe('synthetic shared setting')
+            ->and($settings->secret('token', $other)?->reveal())->toBe('synthetic shared setting');
+    } finally {
+        unlink($file);
+    }
+});
+
 it('validates a dry run and refuses to overwrite an existing settings table', function (): void {
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'already present']);
@@ -200,6 +222,7 @@ it('validates every archived row before writing', function (array $changes): voi
     'plaintext secret' => [['value' => 'synthetic plaintext']],
     'unreadable secret' => [['encryption' => 'laravel-v1', 'value' => 'synthetic invalid']],
     'invalid scope ID' => [['scope_id' => 10]],
+    'legacy user ID' => [['scope' => 'user', 'scope_id' => '4711']],
     'invalid scope name' => [['scope' => false]],
     'wrong declared value type' => [['key' => 'ratio', 'group' => 'display', 'value' => '2.5']],
     'invalid group' => [['group' => false]],
@@ -267,18 +290,18 @@ it('refuses transfer until ciphertext has been moved off a previous key', functi
 });
 
 it('transfers the stored scope string through the configured scope ID column', function (): void {
-    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow(['scope' => 'user', 'scope_id' => '042'])]]);
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow(['scope' => 'user', 'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b'])]]);
     Schema::table('settings', fn ($table) => $table->renameColumn('scope_id', 'scope_ref'));
     config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref']);
 
     try {
         $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
-        expect(DB::table('settings')->value('scope_ref'))->toBe('042')
-            ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
+        expect(DB::table('settings')->value('scope_ref'))->toBe('e8c6c069-4527-41da-9483-c65bbdad5d6b')
+            ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b')))->toBe('from archive');
 
         expect(Artisan::call('settings:export'))->toBe(0);
         $archive = json_decode(Artisan::output(), flags: JSON_THROW_ON_ERROR);
-        expect($archive->settings[0]->scope_id)->toBe('042');
+        expect($archive->settings[0]->scope_id)->toBe('e8c6c069-4527-41da-9483-c65bbdad5d6b');
     } finally {
         unlink($file);
     }
@@ -286,7 +309,10 @@ it('transfers the stored scope string through the configured scope ID column', f
 
 it('restores a row whose archive predates the non-null timestamps with the restore time', function (): void {
     $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow()]]);
-    Date::setTestNow('2026-12-01 10:00:00');
+    $previousTimezone = date_default_timezone_get();
+    config(['app.timezone' => 'Asia/Tokyo']);
+    date_default_timezone_set('Asia/Tokyo');
+    Date::setTestNow('2026-12-01 19:00:00 Asia/Tokyo');
 
     try {
         $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
@@ -295,6 +321,7 @@ it('restores a row whose archive predates the non-null timestamps with the resto
             ->and($row->updated_at)->toBe('2026-12-01 10:00:00');
     } finally {
         Date::setTestNow();
+        date_default_timezone_set($previousTimezone);
         unlink($file);
     }
 });
@@ -353,7 +380,7 @@ it('does not resolve an encrypter while validating a plaintext archive', functio
 
 it('rolls back all inserted rows if a later chunk fails', function (): void {
     $rows = array_map(
-        fn (int $id): array => settingsArchiveRow(['scope' => 'user', 'scope_id' => (string) $id]),
+        fn (int $id): array => settingsArchiveRow(['scope' => 'user', 'scope_id' => sprintf('a6b5c4d3-e2f1-4a0b-9c8d-%012d', $id)]),
         range(1, 51),
     );
     $file = settingsArchiveFile(['version' => 2, 'settings' => $rows]);
@@ -447,7 +474,7 @@ it('keeps archive values out of validation exception traces even when PHP record
 })->with(['row shape', 'transfer verification', 'revision', 'malformed JSON']);
 
 it('restores a version-1 archive outside any organisation at value version 1', function (): void {
-    $row = settingsArchiveRow(['scope' => 'user', 'scope_id' => '042']);
+    $row = settingsArchiveRow(['scope' => 'user', 'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b']);
     unset($row['organisation_id'], $row['value_version']);
     $file = settingsArchiveFile(['version' => 1, 'settings' => [$row]]);
 
@@ -460,13 +487,13 @@ it('restores a version-1 archive outside any organisation at value version 1', f
     $stored = DB::table('settings')->first();
     expect($stored->organisation_id)->toBeNull()
         ->and((int) $stored->value_version)->toBe(1)
-        ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', '042')))->toBe('from archive');
+        ->and(app(SettingsContract::class)->string('name', ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b')))->toBe('from archive');
 });
 
 it('restores the same key in two organisations', function (): void {
     $file = settingsArchiveFile(['version' => 2, 'settings' => [
-        settingsArchiveRow(['scope' => 'user', 'scope_id' => '042', 'organisation_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee']),
-        settingsArchiveRow(['scope' => 'user', 'scope_id' => '042', 'organisation_id' => 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff']),
+        settingsArchiveRow(['scope' => 'user', 'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b', 'organisation_id' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee']),
+        settingsArchiveRow(['scope' => 'user', 'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b', 'organisation_id' => 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff']),
     ]]);
 
     try {

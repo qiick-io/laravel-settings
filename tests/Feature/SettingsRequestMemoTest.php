@@ -112,10 +112,22 @@ it('refreshes memoized values when reading the revision before an edit', functio
         ->and($settings->forEdit('app')['name'])->toBe('latest value');
 });
 
+it('keeps the memo for one request and reads a direct update in the next request', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'previous request value']);
+    expect($settings->string('name'))->toBe('previous request value');
+
+    DB::table('settings')->where('key', 'name')->update(['value' => '"new request value"']);
+    expect($settings->string('name'))->toBe('previous request value');
+
+    app()->forgetScopedInstances();
+    expect(app(SettingsContract::class)->string('name'))->toBe('new request value');
+});
+
 it('isolates groups by scope name, owner ID and group name', function (): void {
     $settings = app(SettingsContract::class);
-    $user = ScopeRef::of('user', '42');
-    $otherUser = ScopeRef::of('user', '84');
+    $user = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b');
+    $otherUser = ScopeRef::of('user', 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d');
     $tenant = ScopeRef::of('tenant', '42');
     $settings->set(['name' => 'user one'], $user);
     $settings->set(['name' => 'user two'], $otherUser);
@@ -180,11 +192,11 @@ it('keeps encrypted strings missing their encryption marker out of the memo', fu
 });
 
 it('memoizes declared values once despite undeclared, misgrouped or mis-scoped rows', function (string $key): void {
-    $scope = ScopeRef::of('user', '42');
+    $scope = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b');
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'kept'], $scope);
     DB::table('settings')->insert([
-        'scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => $key, 'value' => '"synthetic ignored value"',
+        'scope' => 'user', 'scope_id' => $scope->id, 'group' => 'app', 'key' => $key, 'value' => '"synthetic ignored value"',
         'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
     DB::enableQueryLog();

@@ -59,6 +59,21 @@ final class DefinitionRegistry
             }
         }
 
+        foreach ($definitions as $definition) {
+            if (! $definition->isSecret()) {
+                continue;
+            }
+
+            $presenceKey = 'has_'.$definition->key;
+            $editableDefinition = $definitions[$presenceKey] ?? null;
+
+            if ($editableDefinition !== null && ! $editableDefinition->isSecret()
+                && $editableDefinition->group() === $definition->group()
+                && array_intersect($editableDefinition->scopeNames(), $definition->scopeNames()) !== []) {
+                throw new InvalidArgumentException("Setting {$presenceKey} collides with the presence flag for secret {$definition->key}.");
+            }
+        }
+
         return $this->resolved = $definitions;
     }
 }

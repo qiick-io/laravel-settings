@@ -8,12 +8,12 @@ The package identifies a setting by `(scope, scope_id, organisation_key, group, 
 | --- | --- | --- |
 | `id` | bigint primary key | Auto-increment |
 | `scope` | string(32) | Required |
-| `scope_id` | string(36) | Required, defaults to the empty string |
+| `scope_id` | string(64) | Required, defaults to the empty string. Lowercase public UUID for `user` and `organisation` scopes |
 | `organisation_id` | uuid | Nullable, indexed. The organisation the row belongs to: the scope's own id for `organisation`, the organisation of a per-organisation scope (`ScopeRef::userInOrganisation()`), NULL otherwise. Lowercase |
 | `group` | string(64) | Required |
 | `key` | string(191) | Required |
 | `value` | JSON | Nullable. Secrets store ciphertext as a JSON string |
-| `encryption` | string(64) | Nullable. `v2:<cipher>:<key id>` names the cipher and key fingerprint; `laravel-v1` is a legacy bare Laravel payload |
+| `encryption` | string(255) | Nullable. `v2:<cipher>:<key id>` names the cipher and key fingerprint; `laravel-v1` is a legacy bare Laravel payload |
 | `value_version` | smallint | Required, defaults to 1. Internal shape version used when reading stored values |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
@@ -25,7 +25,7 @@ The package identifies a setting by `(scope, scope_id, organisation_key, group, 
 
 All date columns are `dateTime`, never MySQL `TIMESTAMP`: a `TIMESTAMP` column would carry a session time-zone default and stop working after 2038. Writers supply UTC explicitly, and the package tests the column types on every supported engine.
 
-`SettingsContract::set()` and `forget()` record `updated_by`; key rotation and erasure do not, because they change no value. Archives do not carry it, so a restored row starts with NULL. Archives leave it out because the field is provenance rather than a setting value a person provided. Version 2 of the archive adds `organisation_id` and `value_version`; a version-1 archive still restores, its rows outside any organisation at value version 1. The eraser matches the person's public ID and sets it to NULL on every row they last wrote outside their own user scope. `settings:check` fails when the column is missing.
+`SettingsContract::set()` and `forget()` record `updated_by`; key rotation and erasure do not, because they change no value. Archives do not carry it, so a restored row starts with NULL. Archives leave it out because the field is provenance rather than a setting value a person provided. Version 2 of the archive adds `organisation_id` and `value_version`. A version-1 archive restores rows outside any organisation at value version 1. Both versions use public UUIDs in user-scope rows. The eraser matches the person's public ID and sets it to NULL on every row they last wrote outside their own user scope. `settings:check` fails when the column is missing.
 
 No generic `schema_version` column is added. Every row's format is versioned by `encryption` for ciphertext, `value_version` for the value's shape, `revision` for the group's write sequence, and the archive's top-level `version` (2 since organisations and value versions).
 
@@ -35,6 +35,6 @@ Every write assigns the next group revision to each changed key. Clearing a sett
 
 The internal table has one small unsigned integer primary key, `id`. The create migration seeds the 64 IDs from 0 through 63. These are shared lock buckets and contain no group or user data.
 
-The writer hashes each `(scope, scope_id, group)` to a bucket, takes all relevant locks in ascending ID order, and reads the current revision in the same transaction. PostgreSQL, MySQL and MariaDB lock bucket rows with `SELECT … FOR UPDATE`. SQLite obtains the write reservation before reading group revisions, including when the writer joins an enclosing transaction.
+The writer hashes the scope, scope ID, organisation ID (when present) and group to a bucket, takes all relevant locks in ascending ID order, and reads the current revision in the same transaction. PostgreSQL, MySQL and MariaDB lock bucket rows with `SELECT … FOR UPDATE`. SQLite obtains the write reservation before reading group revisions, including when the writer joins an enclosing transaction.
 
 Applications that disable package migrations supply both tables. See the [externa adoption notes](../UPGRADING.md#adopting-settings-in-externa-1x).

@@ -11,7 +11,7 @@ final class StorageIdentifier
     // reports mutants of these values as uncovered; the scope, group and key limits are pinned by boundary tests.
     public const int MAX_SCOPE_NAME_LENGTH = 32; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    public const int MAX_SCOPE_ID_LENGTH = 36; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+    public const int MAX_SCOPE_ID_LENGTH = 64; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public const int MAX_GROUP_LENGTH = 64; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
@@ -20,7 +20,7 @@ final class StorageIdentifier
     // value_version is a smallint, which PostgreSQL only has signed.
     public const int MAX_VALUE_VERSION = 32767; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    public const int MAX_ENCRYPTION_DRIVER_LENGTH = 64; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+    public const int MAX_ENCRYPTION_DRIVER_LENGTH = 255; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public const int MAX_PUBLIC_ID_LENGTH = 36; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 

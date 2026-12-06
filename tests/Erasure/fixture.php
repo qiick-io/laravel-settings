@@ -77,7 +77,7 @@ return new class implements ErasureFixture
         }
 
         $settings = app(SettingsContract::class);
-        $scope = ScopeRef::of('user', $person->userId, $organisationId);
+        $scope = ScopeRef::of('user', $person->userPublicId, $organisationId);
         // The person writes their own settings, so updated_by holds their public ID.
         auth()->guard()->setUser(new GenericUser(['id' => $person->userId, 'public_id' => $person->userPublicId]));
         $settings->set([
@@ -85,7 +85,7 @@ return new class implements ErasureFixture
             'token' => $person->userPublicId,
         ], $scope);
         auth()->forgetGuards();
-        DB::table('settings')->where('scope', 'user')->where('scope_id', $person->userId)->where('organisation_key', $scope->organisationKey())->update([
+        DB::table('settings')->where('scope', 'user')->where('scope_id', $scope->id)->where('organisation_key', $scope->organisationKey())->update([
             'metadata' => json_encode(['person' => $person->userPublicId], JSON_THROW_ON_ERROR),
         ]);
         $settings->array('profile', $scope);

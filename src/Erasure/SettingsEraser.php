@@ -40,6 +40,8 @@ final readonly class SettingsEraser
     ) {}
 
     /**
+     * The fleet signature includes the internal user key, but ownership uses the public UUID.
+     *
      * @param  'delete'|'anonymise'  $mode
      * @param  list<string>  $publicIds
      * @param  list<string>  $identifiers
@@ -62,19 +64,19 @@ final readonly class SettingsEraser
         try {
             $connection = $this->table->connection();
             $scopeColumn = $this->config->scopeIdColumn();
+            $publicId = strtolower($userPublicId);
             $rows = $connection->table(Setting::TABLE)->useWritePdo()
-                ->where('scope', 'user')->where($scopeColumn, $userId);
+                ->where('scope', 'user')->where($scopeColumn, $publicId);
             // Rows the person last wrote in other scopes stay; only the reference to them goes.
-            // Authorship is stored by public UUID; the internal user key only identifies the person's own scope.
-            $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', strtolower($userPublicId))
-                ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $userId));
+            $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', $publicId)
+                ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $publicId));
 
             if ($organisationId !== null) {
                 $rows->where('organisation_id', strtolower($organisationId));
                 $authoredRows->where('organisation_id', strtolower($organisationId));
             }
 
-            return $connection->transaction(function () use ($connection, $rows, $authoredRows, $userId, $mode, $dryRun): ErasureReport {
+            return $connection->transaction(function () use ($connection, $rows, $authoredRows, $publicId, $mode, $dryRun): ErasureReport {
                 if ($dryRun) {
                     $rowCount = $rows->count();
                     $authoredCount = $authoredRows->count();
@@ -85,15 +87,15 @@ final readonly class SettingsEraser
                     $authoredCount = $authoredRows->update(['updated_by' => null]);
                 }
 
-                $memoCount = $this->memo->countScope('user', $userId);
+                $memoCount = $this->memo->countScope('user', $publicId);
                 $report = new ErasureReport('qiick/laravel-settings', $mode, $dryRun, [
                     'settings' => $this->counts($rowCount, $authoredCount),
                     'cache:settings' => $this->counts($memoCount),
                 ]);
 
                 if (! $dryRun) {
-                    $connection->afterCommit(function () use ($userId, $report): void {
-                        $this->memo->forgetScope('user', $userId);
+                    $connection->afterCommit(function () use ($publicId, $report): void {
+                        $this->memo->forgetScope('user', $publicId);
                         $this->events->dispatch(new SubjectErasedEvent($report));
                     });
                 }

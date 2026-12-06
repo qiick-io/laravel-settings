@@ -50,7 +50,10 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     expect(DB::table('settings')->where('key', 'token')->value('value'))->toBe($oldCiphertext)
         ->and($settings->revision('app'))->toBe($revision);
 
-    Date::setTestNow('2026-11-25 11:00:00 UTC');
+    $previousTimezone = date_default_timezone_get();
+    config(['app.timezone' => 'Asia/Tokyo']);
+    date_default_timezone_set('Asia/Tokyo');
+    Date::setTestNow('2026-11-25 20:00:00 Asia/Tokyo');
     $database = DB::connection()->getPdo();
     $database->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
 
@@ -60,6 +63,7 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
             ->assertSuccessful();
     } finally {
         Date::setTestNow();
+        date_default_timezone_set($previousTimezone);
         $database->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, false);
     }
 

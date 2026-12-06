@@ -143,10 +143,11 @@ final readonly class SettingsWriter
      */
     private function write(Connection $connection, ScopeRef $scope, string $group, array $values, int $revision): void
     {
-        // The group rows are already locked by lockedRevision(), so these are the values being replaced.
+        // A locking read sees the rows being replaced even if the caller already established an InnoDB snapshot.
         $previousRowsByKey = $this->table->group($scope, $group)
             ->whereIn('key', array_column($values, 'key'))
             ->toBase()
+            ->lockForUpdate()
             ->get(['key', 'value', 'encryption'])
             ->keyBy('key')
             ->all();

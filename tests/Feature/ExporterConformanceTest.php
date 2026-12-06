@@ -35,7 +35,7 @@ function exporterPublicId(): string
  */
 function seedExporterSettings(): void
 {
-    $scope = ScopeRef::of('user', exporterUserId());
+    $scope = ScopeRef::of('user', exporterPublicId());
 
     auth()->guard()->setUser(new GenericUser([
         'id' => exporterUserId(),
@@ -49,7 +49,7 @@ function seedExporterSettings(): void
 
     auth()->forgetGuards();
 
-    DB::table('settings')->where('scope', 'user')->where('scope_id', exporterUserId())->update([
+    DB::table('settings')->where('scope', 'user')->where('scope_id', exporterPublicId())->update([
         'metadata' => json_encode(['person' => exporterPublicId()], JSON_THROW_ON_ERROR),
     ]);
 
@@ -165,7 +165,7 @@ it('X4: lists the memo store empty without reading it and changes nothing', func
     seedExporterSettings();
 
     $memo = app(SettingsGroupMemo::class);
-    $memoCount = $memo->countScope('user', exporterUserId());
+    $memoCount = $memo->countScope('user', exporterPublicId());
     $before = DB::table('settings')->orderBy('id')->get()->toArray();
     Event::fake([SubjectErasedEvent::class]);
 
@@ -175,7 +175,7 @@ it('X4: lists the memo store empty without reading it and changes nothing', func
     expect($memoCount)->toBeGreaterThan(0)
         ->and($export['cache:settings'])->toBe(['basis' => 'observed', 'rows' => []])
         ->and(DB::table('settings')->orderBy('id')->get()->toArray())->toEqual($before)
-        ->and($memo->countScope('user', exporterUserId()))->toBe($memoCount);
+        ->and($memo->countScope('user', exporterPublicId()))->toBe($memoCount);
 
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
@@ -200,7 +200,7 @@ it('X5: returns JSON-encodable rows of scalar values and secret markers', functi
 it('X6: narrows to one organisation and refuses invalid identifiers', function (): void {
     seedExporterSettings();
     $organisation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-    app(SettingsContract::class)->set(['profile' => ['person' => ['Ada at work']]], ScopeRef::of('user', exporterUserId(), $organisation));
+    app(SettingsContract::class)->set(['profile' => ['person' => ['Ada at work']]], ScopeRef::of('user', exporterPublicId(), $organisation));
     $exporter = app(SettingsExporter::class);
     $organisationRows = $exporter->export(exporterUserId(), exporterPublicId(), organisationId: strtoupper($organisation))['settings']['rows'];
     $allRows = $exporter->export(exporterUserId(), exporterPublicId())['settings']['rows'];
@@ -229,7 +229,7 @@ it('X7: normalises an uppercase public UUID before matching authors', function (
 });
 
 it('X8: discloses own secrets without ciphertext and never emits another person\'s authorship', function (): void {
-    $scope = ScopeRef::of('user', exporterUserId());
+    $scope = ScopeRef::of('user', exporterPublicId());
     $otherPublicId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     $timestamp = '2026-11-30 00:00:00';
 
@@ -246,7 +246,7 @@ it('X8: discloses own secrets without ciphertext and never emits another person\
     seedExporterSettings();
 
     DB::table('settings')->insert([
-        'scope' => 'user', 'scope_id' => exporterUserId(), 'group' => 'app', 'key' => 'other_author',
+        'scope' => 'user', 'scope_id' => exporterPublicId(), 'group' => 'app', 'key' => 'other_author',
         'value' => '"third-party"', 'revision' => 1, 'updated_by' => $otherPublicId,
         'created_at' => $timestamp, 'updated_at' => $timestamp,
     ]);
@@ -268,7 +268,7 @@ it('X8: discloses own secrets without ciphertext and never emits another person\
 it('X11: exports a declared secret stored without its marker as a secret, never in plaintext', function (): void {
     $timestamp = '2026-12-01 00:00:00';
     DB::table('settings')->insert([
-        'scope' => 'user', 'scope_id' => exporterUserId(), 'group' => 'credentials', 'key' => 'token',
+        'scope' => 'user', 'scope_id' => exporterPublicId(), 'group' => 'credentials', 'key' => 'token',
         'value' => '"legacy-plaintext-secret"', 'encryption' => null, 'revision' => 1,
         'metadata' => '{"token_digest":"synthetic-digest"}',
         'created_at' => $timestamp, 'updated_at' => $timestamp,
@@ -299,7 +299,7 @@ it('X9: accepts other validated public IDs without exporting another person\'s s
     seedExporterSettings();
 
     DB::table('settings')->insert([
-        'scope' => 'user', 'scope_id' => 'another-user', 'group' => 'app', 'key' => 'unrelated',
+        'scope' => 'user', 'scope_id' => 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d', 'group' => 'app', 'key' => 'unrelated',
         'value' => '"private"', 'revision' => 1,
         'created_at' => '2026-11-30 00:00:00', 'updated_at' => '2026-11-30 00:00:00',
     ]);
@@ -320,7 +320,7 @@ it('X10: reduces rows authored by the person outside their own scope to public f
 
     DB::table('settings')->insert([
         [
-            'scope' => 'user', 'scope_id' => 'another-user', 'group' => 'app', 'key' => 'private_setting',
+            'scope' => 'user', 'scope_id' => 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d', 'group' => 'app', 'key' => 'private_setting',
             'value' => '"third-party-secret"', 'metadata' => '{"owner":"another-user"}', 'revision' => 9,
             'updated_by' => exporterPublicId(), 'created_at' => $timestamp, 'updated_at' => $timestamp,
         ],
@@ -377,6 +377,7 @@ it('X10: reduces rows authored by the person outside their own scope to public f
             'updated_at' => $timestamp,
         ])
         ->and($json)->not->toContain('another-user')
+        ->and($json)->not->toContain('a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d')
         ->and($json)->not->toContain(exporterUserId())
         ->and($json)->not->toContain($customScopeId)
         ->and($json)->not->toContain('third-party-secret')

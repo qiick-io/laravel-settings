@@ -81,7 +81,7 @@ it('round-trips the declared scalar, array and enum types', function (): void {
 
 it('keeps scopes isolated and restricts writes to declared keys and types', function (): void {
     $settings = app(SettingsContract::class);
-    $user = ScopeRef::of('user', '42');
+    $user = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b');
     $settings->set([
         'name' => 'user name', 'limit' => 9, 'enabled' => true, 'ratio' => 2.5,
         'modules' => ['user-module'], 'policy' => RuntimePasswordPolicy::Required,
@@ -111,8 +111,8 @@ it('rejects invalid typed reads even when the setting has no stored row', functi
 })->with([
     'unknown security flag' => [fn (SettingsContract $settings) => $settings->bool('two_factor_requird'), 'Setting two_factor_requird is not declared.'],
     'unknown secret' => [fn (SettingsContract $settings) => $settings->secret('missing'), 'Setting missing is not declared.'],
-    'wrong scope' => [fn (SettingsContract $settings) => $settings->bool('two_factor_required', ScopeRef::of('user', '42')), 'Setting two_factor_required is not declared for scope user.'],
-    'wrong secret scope' => [fn (SettingsContract $settings) => $settings->secret('token', ScopeRef::of('user', '42')), 'Setting token is not declared for scope user.'],
+    'wrong scope' => [fn (SettingsContract $settings) => $settings->bool('two_factor_required', ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b')), 'Setting two_factor_required is not declared for scope user.'],
+    'wrong secret scope' => [fn (SettingsContract $settings) => $settings->secret('token', ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b')), 'Setting token is not declared for scope user.'],
     'wrong getter' => [fn (SettingsContract $settings) => $settings->string('enabled'), 'Setting enabled cannot be read as string.'],
     'wrong enum' => [fn (SettingsContract $settings) => $settings->enum('policy', RuntimeIntegerPolicy::class), 'Setting policy cannot be read as enum.'],
     'secret read as string' => [fn (SettingsContract $settings) => $settings->string('token'), 'Setting token cannot be read as string.'],
@@ -274,13 +274,13 @@ it('inserts and updates settings using the configured scope ID column', function
     config(['settings.migrations.load' => false, 'settings.columns.scope_id' => 'scope_ref']);
 
     $settings = app(SettingsContract::class);
-    $user = ScopeRef::of('user', '042');
+    $user = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b');
     $settings->set(['name' => 'user'], $user);
     $settings->set(['name' => 'instance']);
 
     $settings->set(['name' => 'updated user'], $user);
 
-    expect(DB::table('settings')->where('scope', 'user')->pluck('scope_ref')->all())->toBe(['042'])
+    expect(DB::table('settings')->where('scope', 'user')->pluck('scope_ref')->all())->toBe([$user->id])
         ->and(DB::table('settings')->where('scope', 'instance')->value('scope_ref'))->toBe('')
         ->and($settings->string('name', $user))->toBe('updated user')
         ->and($settings->string('name'))->toBe('instance');
@@ -311,11 +311,14 @@ it('supports numeric keys and groups and normalizes a string database revision',
 
 it('preserves the creation time and records the last write in UTC', function (): void {
     $settings = app(SettingsContract::class);
-    Date::setTestNow('2026-11-25 09:00:00 UTC');
+    $previousTimezone = date_default_timezone_get();
+    config(['app.timezone' => 'Asia/Tokyo']);
+    date_default_timezone_set('Asia/Tokyo');
+    Date::setTestNow('2026-11-25 18:00:00 Asia/Tokyo');
 
     try {
         $settings->set(['name' => 'original']);
-        Date::setTestNow('2026-11-25 10:00:00 UTC');
+        Date::setTestNow('2026-11-25 19:00:00 Asia/Tokyo');
         $settings->set(['name' => 'updated']);
         $row = DB::table('settings')->where('key', 'name')->first();
 
@@ -323,6 +326,7 @@ it('preserves the creation time and records the last write in UTC', function ():
             ->and($row->updated_at)->toBe('2026-11-25 10:00:00');
     } finally {
         Date::setTestNow();
+        date_default_timezone_set($previousTimezone);
     }
 });
 

@@ -6,6 +6,7 @@ namespace Qiick\Settings\Support;
 
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Encryption\Encrypter;
+use InvalidArgumentException;
 use Qiick\Settings\UndecryptableSettingException;
 use SensitiveParameter;
 
@@ -18,8 +19,8 @@ use SensitiveParameter;
  * - `v2:<cipher>:<key id>` (current): the Laravel cipher the row was written
  *   with and a one-way fingerprint of the `APP_KEY` that wrote it. Reads pick
  *   that key from `APP_KEY` / `APP_PREVIOUS_KEYS` and that cipher, so a key
- *   rotation or an `app.cipher` change keeps every row readable without a
- *   table migration.
+ *   rotation or a change between AES-256 ciphers keeps those rows readable
+ *   without a table migration.
  * - `laravel-v1` (legacy): a bare Laravel payload that names neither, read
  *   with the host encrypter (`app.cipher`, `APP_KEY`, `APP_PREVIOUS_KEYS`).
  *
@@ -41,8 +42,8 @@ final class SecretEnvelope
      */
     public static function encrypt(#[SensitiveParameter] string $plaintext): array
     {
+        $cipher = self::cipherForWrites();
         $key = self::hostEncrypter()->getKey();
-        $cipher = self::configuredCipher();
 
         return [
             'encryption' => self::marker($cipher, $key),
@@ -70,7 +71,20 @@ final class SecretEnvelope
     /** The marker new writes carry, so rotation can skip rows already on it. */
     public static function currentMarker(): string
     {
-        return self::marker(self::configuredCipher(), self::hostEncrypter()->getKey());
+        return self::marker(self::cipherForWrites(), self::hostEncrypter()->getKey());
+    }
+
+    /** New secrets use AES-256. Existing envelopes remain readable for rotation. */
+    public static function cipherForWrites(): string
+    {
+        $cipher = config('app.cipher');
+        $cipher = is_string($cipher) ? strtolower($cipher) : null;
+
+        if (! in_array($cipher, ['aes-256-cbc', 'aes-256-gcm'], true)) {
+            throw new InvalidArgumentException('app.cipher must be AES-256-CBC or AES-256-GCM for settings encryption.');
+        }
+
+        return $cipher;
     }
 
     /** Whether the marker names a format this version can read. */

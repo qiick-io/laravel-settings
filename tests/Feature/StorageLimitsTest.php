@@ -38,7 +38,7 @@ it('pins every storage limit to its migration literal', function (): void {
         StorageIdentifier::MAX_PUBLIC_ID_LENGTH,
         SettingsWriteLock::BUCKET_COUNT,
         SettingsWriteLock::MAX_BUCKET_ID,
-    ])->toBe([32, 36, 64, 191, 64, 36, 64, 63]);
+    ])->toBe([32, 64, 64, 191, 255, 36, 64, 63]);
 });
 
 it('seeds one write lock row for every bucket the code can choose', function (): void {
