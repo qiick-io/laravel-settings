@@ -103,7 +103,10 @@ it('rejects live schema drift after the migration was recorded', function (Closu
         'Column [settings.encryption] must hold at least 255 characters',
     ],
     'wrong encryption marker type' => [
-        static fn () => Schema::table('settings', static fn (Blueprint $table) => $table->integer('encryption')->nullable()->change()),
+        static function (): void {
+            Schema::table('settings', static fn (Blueprint $table) => $table->dropColumn('encryption'));
+            Schema::table('settings', static fn (Blueprint $table) => $table->integer('encryption')->nullable());
+        },
         'Column [settings.encryption] must have type_name [varchar]',
     ],
     'narrow configured scope identifier' => [
