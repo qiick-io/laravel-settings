@@ -14,6 +14,8 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
+> **Pre-release.** `0.1.0-beta.2` is on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
+
 ## What it is / who it is for / not for
 
 **What it is.** Typed settings at instance, organisation and user scope, with encrypted secrets and a cache, plus `settings:check`.
@@ -21,8 +23,6 @@ Scoped, typed settings and encrypted secrets for qiick Laravel products.
 **Who it is for.** qiick Laravel products that need one settings store instead of ad-hoc tables or `config()` for operator and user preferences.
 
 **Who it is not for.** Not Laravel's config cache, not a generic key-value store for arbitrary application data, and not an admin UI (the product owns the screens).
-
-> **Pre-release.** `0.1.0-beta.2` is on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
 
 ## Requirements
 

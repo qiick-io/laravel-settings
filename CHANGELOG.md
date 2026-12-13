@@ -6,7 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
-- Root `llms.txt` (llmstxt.org v2.1) and a README "what / who / not for" section so agents, GitHub and Packagist share one description (fleet F55; Team Leader item 261).
+- Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
 
 ### Added (pre-RC schema headroom)
 
