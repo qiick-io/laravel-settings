@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Root `llms.txt` (llmstxt.org v2.1) and a README "what / who / not for" section so agents, GitHub and Packagist share one description (fleet F55; Team Leader item 261).
+
 ### Added (pre-RC schema headroom)
 
 - Per-organisation settings: `settings.organisation_id` plus a generated `organisation_key` in the unique key `(scope, scope_id, organisation_key, group, key)`; `ScopeRef::userInOrganisation()`, `ScopeRef::inOrganisation()` and `ScopeRef::of(..., $organisationId)`. The write-lock bucket hashes the organisation too.
