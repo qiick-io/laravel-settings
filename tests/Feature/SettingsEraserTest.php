@@ -256,7 +256,7 @@ it('exports and erases the exact subject from the configured scope ID column', f
     $publicId = erasedSettingsUserPublicId();
     $export = app(SettingsExporter::class)->export('042', $publicId);
     expect(array_column($export['settings']['rows'], 'scope_id'))->toBe([$publicId])
-        ->and(array_column($export['settings']['rows'], 'value'))->toBe(['"erase"']);
+        ->and(array_column($export['settings']['rows'], 'value'))->toBe(['erase']);
 
     $report = app(SettingsEraser::class)->erase('042', $publicId, 'delete');
     expect($report->stores['settings']['deleted'])->toBe(1)

@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Secret;
 use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
@@ -86,7 +85,7 @@ final class SettingsGroupMemo
                 continue;
             }
 
-            if ($definition->isSecret() && $row->getRawOriginal('value') !== null && ! $this->isCiphertext($row)) {
+            if ($definition->isSecret() && $row->getRawOriginal('value') !== null && ! $this->isCiphertext($row, $scope, $group)) {
                 return null;
             }
 
@@ -96,7 +95,7 @@ final class SettingsGroupMemo
         return $memoRows;
     }
 
-    private function isCiphertext(#[SensitiveParameter] Setting $row): bool
+    private function isCiphertext(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $group): bool
     {
         if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
             return false;
@@ -104,7 +103,7 @@ final class SettingsGroupMemo
 
         try {
             // A marker alone does not prove that the stored value is ciphertext.
-            Secret::fromCiphertext($row->value, $row->encryption)->reveal();
+            SecretEnvelope::decrypt($row->encryption, $row->value, SecretEnvelope::associatedData($scope, $group, $row->key));
         } catch (Throwable) {
             return false;
         }

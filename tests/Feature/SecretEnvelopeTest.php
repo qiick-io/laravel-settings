@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
+use Qiick\Settings\ScopeRef;
+use Qiick\Settings\ScopeRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Qiick\Settings\UndecryptableSettingException;
@@ -47,20 +49,46 @@ beforeEach(function (): void {
     app()->instance('envelope-settings-schema', new ArraySettingsSchema([
         Definition::string('token')->secret(),
         Definition::string('legacy')->secret(),
+        Definition::string('api_token')->in('api')->scopes('instance', 'user')->secret()->inherits(),
+        Definition::string('webhook_secret')->in('webhooks')->scopes('user')->secret(),
     ]));
     app()->tag('envelope-settings-schema', SettingsSchemaContract::class);
 });
 
-it('writes the v2 marker and reads legacy laravel-v1 rows side by side', function (): void {
+it('writes the v3 marker and reads legacy laravel-v1 rows side by side', function (): void {
     $settings = app(SettingsContract::class);
     $settings->set(['token' => 'synthetic current value']);
     insertLegacySecret('legacy', 'synthetic legacy value', new Encrypter($this->oldKey, 'AES-256-CBC'));
 
     expect(DB::table('settings')->where('key', 'token')->value('encryption'))->toBe(SecretEnvelope::currentMarker())
-        ->and(SecretEnvelope::currentMarker())->toMatch('/^v2:aes-256-cbc:[0-9a-f]{16}$/')
+        ->and(SecretEnvelope::currentMarker())->toMatch('/^v3:aes-256-cbc:[0-9a-f]{16}$/')
         ->and($settings->secret('token')?->reveal())->toBe('synthetic current value')
         ->and($settings->secret('legacy')?->reveal())->toBe('synthetic legacy value')
         ->and($settings->forEdit('app'))->toMatchArray(['has_token' => true, 'has_legacy' => true]);
+});
+
+it('can read and write the frozen v3 derivation context', function (): void {
+    $context = 'qiick-settings-v3:aes-256-cbc:a:5:{i:0;s:8:"instance";i:1;s:0:"";i:2;N;i:3;s:3:"app";i:4;s:5:"token";}';
+    $encrypter = new Encrypter(hash_hkdf('sha256', $this->oldKey, 32, $context), 'AES-256-CBC');
+    $settings = app(SettingsContract::class);
+    $settings->set(['token' => 'synthetic new secret']);
+    $stored = DB::table('settings')->where('key', 'token')->value('value');
+
+    expect($encrypter->decryptString(json_decode($stored, flags: JSON_THROW_ON_ERROR)))->toBe('synthetic new secret');
+
+    DB::table('settings')->where('key', 'token')->update([
+        'value' => json_encode($encrypter->encryptString('synthetic archived secret'), JSON_THROW_ON_ERROR),
+    ]);
+
+    expect($settings->secret('token')?->reveal())->toBe('synthetic archived secret');
+});
+
+it('rejects a missing configured cipher when opening a legacy archive payload', function (): void {
+    $ciphertext = app(Encrypter::class)->encryptString('synthetic legacy secret');
+    config(['app.cipher' => null]);
+
+    expect(fn () => SecretEnvelope::decrypt('laravel-v1', $ciphertext, '', mustUseCurrentKey: true))
+        ->toThrow(UndecryptableSettingException::class, 'app.cipher must name the Laravel cipher.');
 });
 
 it('rejects AES-128 for new writes and deploys while preserving reads with the existing key', function (string $cipher): void {
@@ -82,12 +110,12 @@ it('rejects AES-128 for new writes and deploys while preserving reads with the e
     expect(fn () => $settings->set(['token' => 'rejected write']))->toThrow(InvalidArgumentException::class, $diagnostic)
         ->and($settings->secret('token')?->reveal())->toBe('synthetic beta value')
         ->and($settings->secret('legacy')?->reveal())->toBe('synthetic legacy value');
-    $this->artisan('settings:verify')->assertSuccessful();
+    $this->artisan('settings:verify')->expectsOutputToContain('2 settings secrets use legacy encryption without row binding.')->assertFailed();
 
     useSettingsEncryptionKeys($this->newKey, cipher: 'AES-256-GCM');
     $this->artisan('settings:check')->assertSuccessful();
     $settings->set(['token' => 'synthetic replacement value']);
-    expect(DB::table('settings')->where('key', 'token')->value('encryption'))->toStartWith('v2:aes-256-gcm:');
+    expect(DB::table('settings')->where('key', 'token')->value('encryption'))->toStartWith('v3:aes-256-gcm:');
 })->with(['AES-128-CBC', 'aes-128-gcm']);
 
 it('reports a malformed cipher setting during the deploy check', function (): void {
@@ -113,25 +141,27 @@ it('reads rows of the previous cipher after app.cipher changes', function (): vo
     useSettingsEncryptionKeys($this->oldKey, cipher: 'AES-256-GCM');
 
     expect(app(SettingsContract::class)->secret('token')?->reveal())->toBe('synthetic cbc value')
-        ->and(SecretEnvelope::currentMarker())->toStartWith('v2:aes-256-gcm:');
+        ->and(SecretEnvelope::currentMarker())->toStartWith('v3:aes-256-gcm:');
 });
 
 it('fails closed on an unknown marker or a malformed key id', function (string $encryption): void {
-    $ciphertext = SecretEnvelope::encrypt('synthetic secret')['ciphertext'];
+    $identity = SecretEnvelope::associatedData(ScopeRef::instance(), 'app', 'token');
+    $ciphertext = SecretEnvelope::encrypt('synthetic secret', $identity)['ciphertext'];
 
     expect(SecretEnvelope::isKnownMarker($encryption))->toBeFalse()
-        ->and(fn () => SecretEnvelope::decrypt($encryption, $ciphertext))->toThrow(UndecryptableSettingException::class);
+        ->and(fn () => SecretEnvelope::decrypt($encryption, $ciphertext, $identity))->toThrow(UndecryptableSettingException::class);
 })->with([
-    'unknown version' => fn () => 'v3'.substr(SecretEnvelope::currentMarker(), 2),
+    'unknown version' => fn () => 'v4'.substr(SecretEnvelope::currentMarker(), 2),
     'unknown legacy name' => 'laravel-v2',
     'malformed key id' => 'v2:aes-256-cbc:not-a-key-id',
 ]);
 
 it('refuses a known marker whose key or cipher no configured key matches', function (string $encryption): void {
-    $ciphertext = SecretEnvelope::encrypt('synthetic secret')['ciphertext'];
+    $identity = SecretEnvelope::associatedData(ScopeRef::instance(), 'app', 'token');
+    $ciphertext = SecretEnvelope::encrypt('synthetic secret', $identity)['ciphertext'];
 
     expect(SecretEnvelope::isKnownMarker($encryption))->toBeTrue()
-        ->and(fn () => SecretEnvelope::decrypt($encryption, $ciphertext))->toThrow(UndecryptableSettingException::class);
+        ->and(fn () => SecretEnvelope::decrypt($encryption, $ciphertext, $identity))->toThrow(UndecryptableSettingException::class);
 })->with([
     'key id of no configured key' => 'v2:aes-256-cbc:0000000000000000',
     'unknown cipher' => fn () => str_replace(':aes-256-cbc:', ':rot13:', SecretEnvelope::currentMarker()),
@@ -156,5 +186,54 @@ it('moves legacy, previous-key and old-cipher rows to the current marker with se
 
     $this->artisan('settings:reencrypt')->expectsOutput('Re-encrypted 2 settings rows.')->assertSuccessful();
     $this->artisan('settings:reencrypt')->expectsOutput('Re-encrypted 0 settings rows.')->assertSuccessful();
-    expect(DB::table('settings')->where('key', 'token')->value('encryption'))->toStartWith('v2:aes-256-gcm:');
+    expect(DB::table('settings')->where('key', 'token')->value('encryption'))->toStartWith('v3:aes-256-gcm:');
+});
+
+it('rejects a secret copied into another user’s webhook setting', function (string $cipher): void {
+    useSettingsEncryptionKeys($this->oldKey, cipher: $cipher);
+    $settings = app(SettingsContract::class);
+    $owner = ScopeRef::of('user', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    $recipient = ScopeRef::of('user', 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff');
+    $settings->set(['api_token' => 'synthetic original secret'], $owner);
+    $settings->set(['webhook_secret' => 'synthetic recipient secret'], $recipient);
+    $copied = DB::table('settings')->where('key', 'api_token')->first(['value', 'encryption']);
+    DB::table('settings')->where('key', 'webhook_secret')->update((array) $copied);
+
+    expect(fn () => $settings->secret('webhook_secret', $recipient))->toThrow(UndecryptableSettingException::class)
+        ->and($settings->secret('api_token', $owner)?->reveal())->toBe('synthetic original secret');
+
+    $this->artisan('settings:verify')->expectsOutput('1 settings rows failed verification.')->assertFailed();
+    $this->artisan('settings:reencrypt', ['--dry-run' => true])->assertFailed();
+
+    // Relabelling the v3 payload must not turn it into a readable unbound secret.
+    DB::table('settings')->where('key', 'webhook_secret')->update(['encryption' => 'v2'.substr($copied->encryption, 2)]);
+    expect(fn () => $settings->secret('webhook_secret', $recipient))->toThrow(UndecryptableSettingException::class);
+})->with(['AES-256-CBC', 'AES-256-GCM']);
+
+it('authenticates each component of the natural key independently', function (): void {
+    app(ScopeRegistry::class)->register('custom');
+    $ownerId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    $organisationId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+    $scope = ScopeRef::of('user', $ownerId, $organisationId);
+    $identity = SecretEnvelope::associatedData($scope, 'app', 'token');
+    ['ciphertext' => $ciphertext, 'encryption' => $encryption] = SecretEnvelope::encrypt('synthetic secret', $identity);
+
+    foreach ([
+        [ScopeRef::of('custom', $ownerId, $organisationId), 'app', 'token'],
+        [ScopeRef::of('user', $organisationId, $organisationId), 'app', 'token'],
+        [ScopeRef::of('user', $ownerId), 'app', 'token'],
+        [$scope, 'other', 'token'],
+        [$scope, 'app', 'other'],
+    ] as [$otherScope, $otherGroup, $otherKey]) {
+        expect(fn () => SecretEnvelope::decrypt($encryption, $ciphertext, SecretEnvelope::associatedData($otherScope, $otherGroup, $otherKey)))
+            ->toThrow(UndecryptableSettingException::class);
+    }
+});
+
+it('authenticates an inherited secret using the row owner’s scope', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['api_token' => 'synthetic instance secret']);
+
+    expect($settings->secret('api_token', ScopeRef::of('user', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'))?->reveal())
+        ->toBe('synthetic instance secret');
 });

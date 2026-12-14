@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Qiick\Settings\Export;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
@@ -50,7 +52,7 @@ final readonly class SettingsExporter
      *
      * @param  list<string>  $publicIds
      * @return array{
-     *     settings: array{basis: 'observed', rows: list<array<string, scalar|array{value: null, secret: true}|null>>},
+     *     settings: array{basis: 'observed', rows: list<array<string, mixed>>},
      *     'cache:settings': array{basis: 'observed', rows: list<never>},
      * }
      *
@@ -104,7 +106,7 @@ final readonly class SettingsExporter
                     'organisation_id' => $this->scalar($row->organisation_id),
                     'group' => $this->scalar($row->group),
                     'key' => $this->scalar($row->key),
-                    'updated_at' => $this->scalar($row->updated_at),
+                    'updated_at' => $this->utcTimestamp($row->updated_at),
                 ];
 
                 continue;
@@ -122,12 +124,12 @@ final readonly class SettingsExporter
                 'group' => $this->scalar($row->group),
                 'key' => $this->scalar($row->key),
                 // Art. 15 discloses that the person has a secret, never its ciphertext.
-                'value' => $isSecret ? ['value' => null, 'secret' => true] : $this->scalar($row->value),
+                'value' => $isSecret ? ['value' => null, 'secret' => true] : $this->decodeJson($row->value),
                 // Product metadata on a secret row can hold a digest or other derived material.
-                'metadata' => $isSecret ? null : $this->scalar($row->metadata),
+                'metadata' => $isSecret ? null : $this->decodeJson($row->metadata),
                 'revision' => $this->scalar($row->revision),
-                'created_at' => $this->scalar($row->created_at),
-                'updated_at' => $this->scalar($row->updated_at),
+                'created_at' => $this->utcTimestamp($row->created_at),
+                'updated_at' => $this->utcTimestamp($row->updated_at),
                 // An authorship reference to another person is not this person's data.
                 'updated_by' => is_string($row->updated_by)
                     && strcasecmp($row->updated_by, $publicId) === 0
@@ -186,5 +188,24 @@ final readonly class SettingsExporter
     private function scalar(mixed $value): string|int|float|bool|null
     {
         return is_scalar($value) ? $value : null;
+    }
+
+    /** Preserve JSON objects (including empty ones) independently of the database engine. */
+    private function decodeJson(#[SensitiveParameter] mixed $value): mixed
+    {
+        return is_string($value) ? json_decode($value) : null;
+    }
+
+    /** Interpret stored wall-clock times as UTC and emit whole-second RFC 3339. */
+    private function utcTimestamp(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $format = str_contains($value, '.') ? '!Y-m-d H:i:s.u' : '!Y-m-d H:i:s';
+        $timestamp = DateTimeImmutable::createFromFormat($format, $value, new DateTimeZone('UTC'));
+
+        return $timestamp === false ? null : $timestamp->format('Y-m-d\TH:i:s\Z');
     }
 }

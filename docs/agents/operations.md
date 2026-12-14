@@ -2,7 +2,7 @@
 
 # Security, data and operations
 
-Operations rules F19–F24, F26, F29–F34, F36–F38, F40–F42 and F47 cover vulnerability reporting, secrets, migrations, backups, releases and their provenance, observability, privacy, browser requests, the EU regulations a product must meet, incident response and security verification. F25, F27, F28, F35 and F39 are in the conventions rules, F43–F46 in the repository rules.
+Operations rules F19–F24, F26, F29–F34, F36–F38, F40–F42, F47 and F54 cover vulnerability reporting, secrets, migrations, backups, releases and their provenance, observability, privacy, browser requests, the EU regulations a product must meet, incident response and security verification. F25, F27, F28, F35 and F39 are in the conventions rules, F43–F46 in the repository rules.
 
 - **F19 Security policy:** every repo has a `SECURITY.md` (supported versions, how to report, response time) and GitHub private vulnerability reporting switched on, because the policy sends reporters there.
 - **F20 Secrets runbook:** every product has `docs/runbooks/secrets.md`: each secret of `.env.example` and each key file, where it lives, who rotates it, how, what the rotation breaks, and what to do after a leak.
@@ -23,6 +23,7 @@ Operations rules F19–F24, F26, F29–F34, F36–F38, F40–F42 and F47 cover v
 - **F40 AI Act and accessibility statements** (_required before the first stable release_): every product publishes `docs/accessibility-statement.md` (EAA / EN 301 549, from the WCAG 2.2 AA checks of the UI rules); a product with AI features also publishes `docs/ai-transparency.md` (EU AI Act Art. 50: what is AI-generated, which provider, what the operator must tell users).
 - **F41 CVE for every advisory:** a published security advisory carries a CVE ID, assigned under the CVE counting rules by GitHub (a CNA) or the relevant CNA before the advisory is published; `SECURITY.md` says so, and the security-release procedure below has the step.
 - **F42 OWASP API Top 10 and CWE Top 25:** every product keeps `docs/security-traceability.md`, one row per OWASP API Security Top 10 2023 risk and per 2025 CWE Top 25 weakness, with a status and the test or control that covers it.
+- **F54 VEX next to the SBOM:** a release whose SBOM lists a component with a known advisory that does not affect the product publishes an [OpenVEX](https://github.com/openvex/spec/blob/main/OPENVEX-SPEC.md) v0.2.0 document with a reviewed statement, attested on the same source archive as the SBOM. CSAF only on a downstream request. Pilot: excubia-app.
 - **F47 Third-party browser origins:** products self-host browser dependencies, including fonts, bundled libraries and Reverb. Each product commits `standards/third-party-origins.json` with a reason for every third-party origin the browser needs. Standards drift checks browser sources and CSP, and the same check runs on production CSS and JavaScript after the build.
 
 With a `conventions` object in `qiick-standards.json`, the standards drift check runs the static checks of F19, F20, F22–F24, F26, F29, F30, F34, F36–F38 and F40–F42; the checks of the rules marked _required before the first stable release_ fail once the CHANGELOG has one, and `--all` lists them before that. **F36–F45 are staged:** their findings are warnings until the repo lists the id in `conventions.adopted` (`"adopted": ["F36", "F41"]`), and errors for every repo from 2027-03-01, so a standards pin bump never fails on a convention it did not set out to adopt; `migrations-frozen / migrations-frozen` checks F21; `scripts/check-repo-settings.mjs` in app-ui checks that private vulnerability reporting is on and that every published advisory has a CVE ID (F41). An exception is a `conventions.divergences` entry like any other convention.
@@ -108,7 +109,7 @@ jobs:
 
 - **Lock files:** a product commits `composer.lock` and its npm lock file and installs from them in CI (`composer install`, `npm ci`). A package commits neither, because the product's lock decides; its CI tests both ends (`lowest` and `stable`, the package matrix).
 - **Audits:** every PHP repo runs `composer audit` and every repo with a `package.json` runs `npm audit --omit=dev --audit-level=high` on every pull request and on the nightly run, failing on an advisory. An advisory that does not apply (the vulnerable function is never called, no fix exists yet) is accepted in `composer.json` `config.audit.ignore` with its reason, or for npm in `docs/dependencies.md`, with the date to look again; an acceptance without a reason is a finding.
-- **Dependabot:** `.github/dependabot.yml` covers `composer`, `npm` (where there is a `package.json`) and `github-actions`, weekly, with minor and patch updates grouped in one PR per ecosystem. The `github-actions` entry ignores `qiick-io/app-ui*`: the pins of app-ui's reusable workflows move deliberately with the standards sync, never through Dependabot (whose per-workflow PR titles also exceed the commitlint header limit). Security updates are on in the repo settings.
+- **Dependabot:** `.github/dependabot.yml` covers `composer`, `npm` (where there is a `package.json`), `docker` (where the product builds an image) and `github-actions`. Use the fleet's weekly minor and patch groups. The `github-actions` entry ignores `qiick-io/app-ui*` so the standards sync owns the reusable workflow pins. Security updates are on in the repo settings. [Dependabot template](https://github.com/qiick-io/app-ui/blob/develop/standards/templates/dependabot.yml)
 - **New dependencies** need the maintainer's OK and a row in the dependency register (the dependency rules); actions are pinned by SHA (F15).
 - **Provenance:** a workflow that publishes a Docker image or a release archive attests it with `actions/attest-build-provenance`, so an operator can check with `gh attestation verify` that the artefact was built by the repo's workflow from the signed tag (F23).
 
@@ -127,6 +128,8 @@ jobs:
 - `GET /health/live` and `GET /health/ready` (the backend rules) answer outside auth; the Excubia health endpoint (`excubia/health`, Oh Dear format) is optional and needs `EXCUBIA_HEALTH_SECRET`.
 - An operator who runs an `excubia-app` sets `EXCUBIA_APP_URL` and `EXCUBIA_APP_TOKEN` in the environment (never in `excubia.json`: the token is a secret, F20) and turns on `runtime` and `exceptions`; exceptions are masked by Excubia before they leave.
 - Logs follow F10 (structured, same keys, no personal data), so a pushed exception carries `request_id` and nothing personal.
+
+**Dependency readiness reports.** Excubia's headline counts findings for locked direct production Composer requirements. Show development-only findings as the difference from a full-scope scan of the same commit, using the same collector build, planning target, and expanded Packagist metadata capture. Report the commit or lock hash, collector revision, target (Laravel `14.0.0` for the Laravel 13 cohort), metadata timestamp, scope, hard count, prerelease-only count, and unchecked count. Compare raw findings and display operational dismissals separately. An unavailable source or missing target is unknown. Use a Composer dry-run solve of the full dependency graph in both scopes to gate the upgrade once a stable target exists.
 
 **Why.** On 2026-11-25 only excubia-app required `qiick/excubia-core`; the other products had health routes but nothing that checks their own posture (debug mode, caches, failed jobs, end-of-life PHP, vulnerable lock files) after install. The fleet already has the tool; each product finding out on its own that its scheduler stopped is the gap.
 
@@ -194,6 +197,21 @@ For an artefact that already has build provenance, also use [`actions/attest-sbo
 **Checked by.** `fleet-security-check.yml` checks the caller and looks for an SBOM attestation alongside an existing build provenance action. The release job fails if no production inventory can be generated or uploaded.
 
 **Exceptions.** None.
+
+## F54 VEX next to the SBOM
+
+**Rule.** The SBOM (F33) says which components a release contains; a scanner run on it reports every advisory of those components, including ones the product never reaches. A VEX document says, per advisory, whether the release is affected. The fleet format is **OpenVEX v0.2.0** (decision 2026-12-10); a CSAF VEX profile document is produced only when a downstream user asks for one.
+
+- **Source.** The repo keeps the reviewed statements in `security/vex-statements.json`: per statement the advisory (`name` plus `aliases`, the GHSA and the CVE when one exists), the affected component as a Composer or npm package name, the `status`, the machine-readable `justification` label, an `impact_statement` with the evidence a reviewer can check, and `reviewed_on`. Only the maintainer's review adds or changes a statement.
+- **Statuses.** `not_affected` needs a justification label from the spec (`component_not_present`, `vulnerable_code_not_present`, `vulnerable_code_not_in_execute_path`, `vulnerable_code_cannot_be_controlled_by_adversary`, `inline_mitigations_already_exist`); `affected` needs an `action_statement`; `under_investigation` and `fixed` need nothing more. An advisory the product is affected by is handled as a security release (F41), not hidden in a VEX.
+- **Release document.** At release, the generator writes `<repo>-<tag>.openvex.json`: `@context` `https://openvex.dev/ns/v0.2.0`, `@id` the asset's download URL, `author` the organisation, `timestamp` the tagged commit's time in UTC (so a rerun builds the same bytes), and one product `pkg:github/qiick-io/<repo>@<tag>` whose subcomponent is the package at its version in the release lock. It fails when a statement's package is not in the lock (a stale statement) or a status lacks its required field.
+- **Attestation.** The document is attested with `actions/attest` (`predicate-type: https://openvex.dev/ns/v0.2.0`) on the source archive that `release-sbom.yml` published and attested, uploaded next to the SBOMs, and verified with `gh attestation verify --predicate-type https://openvex.dev/ns/v0.2.0`.
+
+**Why.** Approved with the general standards on 2026-12-10: the audit found SBOMs on the releases but no machine-readable statement of which advisories matter, so every consumer re-triaged the same framework advisories by hand.
+
+**Checked by.** The pilot release job in excubia-app (`security-release.yml`, job `release-vex`) and its generator test. Once the pilot has shipped one release, the generator moves into `release-sbom.yml`, behind the presence of `security/vex-statements.json`.
+
+**Exceptions.** A repo with no reviewed statement publishes no VEX.
 
 ## F34 ASVS 5.0 L2
 

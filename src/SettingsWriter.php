@@ -98,7 +98,7 @@ final readonly class SettingsWriter
 
             $prepared[$definition->group()][] = [
                 'key' => $definition->key,
-                ...$this->encode($definition, $value),
+                ...$this->encode($definition, $scope, $value),
                 'value_version' => $definition->valueVersion(),
                 'is_secret' => $definition->isSecret(),
             ];
@@ -108,7 +108,7 @@ final readonly class SettingsWriter
     }
 
     /** @return array{value: ?string, encryption: ?string} */
-    private function encode(Definition $definition, #[SensitiveParameter] mixed $value): array
+    private function encode(Definition $definition, ScopeRef $scope, #[SensitiveParameter] mixed $value): array
     {
         if ($value === null) {
             return ['value' => null, 'encryption' => null];
@@ -121,7 +121,7 @@ final readonly class SettingsWriter
         $encryption = null;
 
         if ($definition->isSecret() && is_string($value)) {
-            ['encryption' => $encryption, 'ciphertext' => $value] = SecretEnvelope::encrypt($value);
+            ['encryption' => $encryption, 'ciphertext' => $value] = SecretEnvelope::encrypt($value, SecretEnvelope::associatedData($scope, $definition->group(), $definition->key));
         } elseif ($value instanceof BackedEnum) {
             $value = $value->value;
         }

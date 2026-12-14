@@ -2,16 +2,18 @@
 
 declare(strict_types=1);
 
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Encryption\StringEncrypter;
-use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
+use Qiick\Settings\ScopeRef;
+use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
+use Qiick\Settings\UndecryptableSettingException;
 
 uses(DatabaseMigrations::class);
 
@@ -38,7 +40,7 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     config(['app.key' => 'base64:'.base64_encode($currentKey), 'app.previous_keys' => [$previousKey]]);
     app()->forgetInstance('encrypter');
     $settings->set(['current' => 'synthetic current-key value']);
-    $oldCiphertext = DB::table('settings')->where('key', 'token')->value('value');
+    $old = DB::table('settings')->where('key', 'token')->first(['value', 'encryption']);
     $currentCiphertext = DB::table('settings')->where('key', 'current')->value('value');
     $revision = $settings->revision('app');
     expect($settings->secret('token')->reveal())->toBe('synthetic previous-key value');
@@ -47,7 +49,7 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
         ->expectsOutput('2 settings rows need re-encryption.')
         ->assertSuccessful();
 
-    expect(DB::table('settings')->where('key', 'token')->value('value'))->toBe($oldCiphertext)
+    expect(DB::table('settings')->where('key', 'token')->value('value'))->toBe($old->value)
         ->and($settings->revision('app'))->toBe($revision);
 
     $previousTimezone = date_default_timezone_get();
@@ -67,12 +69,13 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
         $database->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, false);
     }
 
-    $currentOnly = new Encrypter($currentKey, 'AES-256-CBC');
-    $rotated = DB::table('settings')->where('key', 'token')->value('value');
-    $rotatedRetired = DB::table('settings')->where('key', 'retired')->value('value');
-    expect(fn () => $currentOnly->decryptString(json_decode($oldCiphertext, true)))->toThrow(DecryptException::class)
-        ->and($currentOnly->decryptString(json_decode($rotated, true)))->toBe('synthetic previous-key value')
-        ->and($currentOnly->decryptString(json_decode($rotatedRetired, true)))->toBe('synthetic undeclared value')
+    $rotatedRetired = DB::table('settings')->where('key', 'retired')->first(['value', 'encryption']);
+    $tokenIdentity = SecretEnvelope::associatedData(ScopeRef::instance(), 'app', 'token');
+    $retiredIdentity = SecretEnvelope::associatedData(ScopeRef::instance(), 'app', 'retired');
+    expect(fn () => SecretEnvelope::decrypt($old->encryption, json_decode($old->value, true), $tokenIdentity, mustUseCurrentKey: true))
+        ->toThrow(UndecryptableSettingException::class)
+        ->and(SecretEnvelope::decrypt($rotatedRetired->encryption, json_decode($rotatedRetired->value, true), $retiredIdentity, mustUseCurrentKey: true))
+        ->toBe('synthetic undeclared value')
         ->and(DB::table('settings')->where('key', 'current')->value('value'))->toBe($currentCiphertext)
         ->and(DB::table('settings')->where('key', 'token')->value('updated_at'))->toBe('2026-11-25 11:00:00');
 
@@ -123,11 +126,15 @@ it('fails without modifying ciphertext when the group write lock is unavailable'
         'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => $ciphertext, 'encryption' => 'laravel-v1',
         'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
-    DB::table('settings_write_locks')->where('id', 36)->delete();
+    Schema::rename('settings_write_locks', 'unavailable_write_locks');
 
-    $this->artisan('settings:reencrypt')
-        ->expectsOutput('Could not finish settings re-encryption.')
-        ->assertExitCode(1);
+    try {
+        $this->artisan('settings:reencrypt')
+            ->expectsOutput('Could not finish settings re-encryption.')
+            ->assertExitCode(1);
+    } finally {
+        Schema::rename('unavailable_write_locks', 'settings_write_locks');
+    }
 
     expect(DB::table('settings')->where('key', 'token')->value('value'))->toBe($ciphertext);
 });

@@ -183,7 +183,7 @@ it('rolls the write back when the recorder throws', function (): void {
 
 it('masks a row that held ciphertext even after its definition stopped being secret', function (): void {
     // As if `name` had been declared secret in an earlier release.
-    ['encryption' => $encryption, 'ciphertext' => $ciphertext] = SecretEnvelope::encrypt('synthetic former secret');
+    ['encryption' => $encryption, 'ciphertext' => $ciphertext] = SecretEnvelope::encrypt('synthetic former secret', SecretEnvelope::associatedData(ScopeRef::instance(), 'app', 'name'));
     DB::table('settings')->insert([
         'scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'name',
         'value' => json_encode($ciphertext, JSON_THROW_ON_ERROR), 'encryption' => $encryption,

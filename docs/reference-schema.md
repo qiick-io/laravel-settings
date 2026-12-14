@@ -13,7 +13,7 @@ The package identifies a setting by `(scope, scope_id, organisation_key, group, 
 | `group` | string(64) | Required |
 | `key` | string(191) | Required |
 | `value` | JSON | Nullable. Secrets store ciphertext as a JSON string |
-| `encryption` | string(255) | Nullable. `v2:<cipher>:<key id>` names the cipher and key fingerprint; `laravel-v1` is a legacy bare Laravel payload |
+| `encryption` | string(255) | Nullable. `v3:<cipher>:<key id>` names the cipher and key fingerprint for a row-bound secret. `v2` and `laravel-v1` are readable legacy formats |
 | `value_version` | smallint | Required, defaults to 1. Internal shape version used when reading stored values |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
@@ -33,7 +33,7 @@ Every write assigns the next group revision to each changed key. Clearing a sett
 
 ## `settings_write_locks`
 
-The internal table has one small unsigned integer primary key, `id`. The create migration seeds the 64 IDs from 0 through 63. These are shared lock buckets and contain no group or user data.
+The internal table has one small unsigned integer primary key, `id`. The create migration seeds the 64 IDs from 0 through 63. These are shared lock buckets and contain no group or user data. Laravel's `schema:dump` can restore the table without its rows, and `DatabaseTruncation` empties it between tests. A writer inserts any missing buckets it needs before locking them. `settings:check` accepts an empty or partially populated lock table and rejects IDs outside the bucket range.
 
 The writer hashes the scope, scope ID, organisation ID (when present) and group to a bucket, takes all relevant locks in ascending ID order, and reads the current revision in the same transaction. PostgreSQL, MySQL and MariaDB lock bucket rows with `SELECT … FOR UPDATE`. SQLite obtains the write reservation before reading group revisions, including when the writer joins an enclosing transaction.
 

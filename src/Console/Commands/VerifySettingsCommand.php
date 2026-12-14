@@ -27,7 +27,14 @@ final class VerifySettingsCommand extends Command
 
         if ($result['invalid'] > 0) {
             $this->error("{$result['invalid']} settings rows failed verification.");
+        }
 
+        if ($result['unbound'] > 0) {
+            $this->error("{$result['unbound']} settings secrets use legacy encryption without row binding.");
+            $this->line('Run php artisan settings:reencrypt --dry-run, then php artisan settings:reencrypt.');
+        }
+
+        if ($result['invalid'] > 0 || $result['unbound'] > 0) {
             return self::FAILURE;
         }
 

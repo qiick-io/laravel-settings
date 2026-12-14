@@ -21,22 +21,29 @@ final readonly class SettingsVerification
 {
     public function __construct(private SettingsConfig $config, private DefinitionRegistry $registry) {}
 
-    /** @return array{total: int, invalid: int} */
+    /** @return array{total: int, invalid: int, unbound: int} */
     public function inspect(): array
     {
         $definitions = $this->registry->definitions();
         $total = 0;
         $invalid = 0;
+        $unbound = 0;
 
         foreach (Setting::query()->useWritePdo()->cursor() as $row) {
             $total++;
 
             if (! $this->isValid($row, $definitions)) {
                 $invalid++;
+
+                continue;
+            }
+
+            if ($row->encryption !== null && ! SecretEnvelope::isRowBound($row->encryption)) {
+                $unbound++;
             }
         }
 
-        return ['total' => $total, 'invalid' => $invalid];
+        return ['total' => $total, 'invalid' => $invalid, 'unbound' => $unbound];
     }
 
     /**
@@ -83,7 +90,7 @@ final readonly class SettingsVerification
         }
 
         try {
-            SecretEnvelope::decrypt($row->encryption, $value, $mustUseCurrentKey);
+            SecretEnvelope::decrypt($row->encryption, $value, SecretEnvelope::associatedData($scope, $row->group, $row->key), $mustUseCurrentKey);
 
             return true;
         } catch (Throwable) {

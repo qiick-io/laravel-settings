@@ -15,7 +15,7 @@ use SensitiveParameter;
 
 /**
  * @internal Moves secrets that are not under the current `APP_KEY`, cipher and
- * marker (a previous key, an old cipher or the legacy `laravel-v1` format) to
+ * marker (a previous key, an old cipher or an unbound legacy format) to
  * the current marker, under the group write lock, without changing the setting
  * or its scope.
  */
@@ -44,7 +44,7 @@ final readonly class SettingsKeyRotation
             }
 
             $status = $isDryRun
-                ? $this->replacement($row, $currentMarker, isDryRun: true)['status']
+                ? $this->replacement($row, $scope, $currentMarker, isDryRun: true)['status']
                 : $this->rotate($row, $scope, $currentMarker);
 
             if ($status !== 'current') {
@@ -72,7 +72,7 @@ final readonly class SettingsKeyRotation
                 return 'current';
             }
 
-            $replacement = $this->replacement($latest, $currentMarker, isDryRun: false);
+            $replacement = $this->replacement($latest, $scope, $currentMarker, isDryRun: false);
 
             if ($replacement['encrypted'] !== null) {
                 $query->toBase()->update([
@@ -89,7 +89,7 @@ final readonly class SettingsKeyRotation
     }
 
     /** @return array{status: 'current'|'eligible'|'unreadable', encrypted: array{encryption: string, ciphertext: string}|null} */
-    private function replacement(#[SensitiveParameter] Setting $row, string $currentMarker, bool $isDryRun): array
+    private function replacement(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $currentMarker, bool $isDryRun): array
     {
         $value = $row->value;
 
@@ -97,8 +97,10 @@ final readonly class SettingsKeyRotation
             return ['status' => 'unreadable', 'encrypted' => null];
         }
 
+        $associatedData = SecretEnvelope::associatedData($scope, $row->group, $row->key);
+
         try {
-            $plaintext = SecretEnvelope::decrypt($row->encryption, $value);
+            $plaintext = SecretEnvelope::decrypt($row->encryption, $value, $associatedData);
         } catch (UndecryptableSettingException) {
             return ['status' => 'unreadable', 'encrypted' => null];
         }
@@ -109,7 +111,7 @@ final readonly class SettingsKeyRotation
 
         return [
             'status' => 'eligible',
-            'encrypted' => $isDryRun ? null : SecretEnvelope::encrypt($plaintext),
+            'encrypted' => $isDryRun ? null : SecretEnvelope::encrypt($plaintext, $associatedData),
         ];
     }
 }

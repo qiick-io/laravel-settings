@@ -17,6 +17,7 @@ use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\SettingTypeMismatchException;
 use Qiick\Settings\StaleSettingException;
+use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Qiick\Settings\UndecryptableSettingException;
 
@@ -77,6 +78,35 @@ it('round-trips the declared scalar, array and enum types', function (): void {
         ->and($settings->array('modules'))->toBe(['two' => false])
         ->and($settings->enum('policy', RuntimePasswordPolicy::class))->toBe(RuntimePasswordPolicy::Required)
         ->and(json_decode(DB::table('settings')->where('key', 'policy')->value('value'), true))->toBe('required');
+});
+
+it('preserves JSON list order and exposes the engine’s object key order', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['modules' => ['z' => 'last', 'a' => 'first']]);
+
+    $expectedOrder = DB::connection()->getDriverName() === 'mysql' ? ['a', 'z'] : ['z', 'a'];
+    $modules = $settings->array('modules');
+
+    expect(array_keys($modules))->toBe($expectedOrder)
+        ->and($modules)->toMatchArray(['z' => 'last', 'a' => 'first']);
+
+    $orderedModules = [['key' => 'z'], ['key' => 'a']];
+    $settings->set(['modules' => $orderedModules]);
+
+    expect($settings->array('modules'))->toBe($orderedModules);
+});
+
+it('recreates only the needed write lock after a restore or table truncation', function (): void {
+    DB::table('settings_write_locks')->delete();
+    $this->artisan('settings:check')->assertSuccessful();
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'saved without seeded buckets']);
+    $settings->set(['name' => 'updated without duplicate buckets'], expectedRevision: 1);
+
+    expect(DB::table('settings_write_locks')->pluck('id')->all())->toBe([36])
+        ->and($settings->string('name'))->toBe('updated without duplicate buckets')
+        ->and($settings->revision('app'))->toBe(2);
+    $this->artisan('settings:check')->assertSuccessful();
 });
 
 it('keeps scopes isolated and restricts writes to declared keys and types', function (): void {
@@ -150,10 +180,12 @@ it('stores ciphertext and exposes only a presence flag for secret settings', fun
     $ciphertext = json_decode($row->value, true);
     $secret = $settings->secret('token');
 
-    expect($row->encryption)->toMatch('/^v2:aes-256-cbc:[0-9a-f]{16}$/')
+    expect($row->encryption)->toMatch('/^v3:aes-256-cbc:[0-9a-f]{16}$/')
         ->and($ciphertext)->toBeString()->not->toContain($plaintext)
         ->and($secret->reveal())->toBe($plaintext)
-        ->and(array_values(get_mangled_object_vars($secret)))->toBe([$ciphertext, $row->encryption])
+        ->and(array_values(get_mangled_object_vars($secret)))->toBe([
+            $ciphertext, $row->encryption, SecretEnvelope::associatedData(ScopeRef::instance(), 'app', 'token'),
+        ])
         ->and($settings->all('app'))->toHaveKey('name', 'editable')
         ->and($settings->all('app'))->not->toHaveKey('token')
         ->and($settings->all('app'))->not->toHaveKey('has_token')
@@ -286,13 +318,15 @@ it('inserts and updates settings using the configured scope ID column', function
         ->and($settings->string('name'))->toBe('instance');
 });
 
-it('uses fixed identity-free locks and refuses a write when its lock row is missing', function (): void {
+it('uses fixed identity-free locks and restores a missing bucket without adding others', function (): void {
     expect(DB::table('settings_write_locks')->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all())
         ->toBe(range(0, 63));
     DB::table('settings_write_locks')->where('id', 36)->delete();
 
-    expect(fn () => app(SettingsContract::class)->set(['name' => 'blocked']))->toThrow(RuntimeException::class)
-        ->and(DB::table('settings')->count())->toBe(0);
+    app(SettingsContract::class)->set(['name' => 'saved']);
+
+    expect(DB::table('settings_write_locks')->orderBy('id')->pluck('id')->all())->toBe(range(0, 63))
+        ->and(DB::table('settings')->count())->toBe(1);
 });
 
 it('supports numeric keys and groups and normalizes a string database revision', function (): void {

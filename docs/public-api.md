@@ -27,7 +27,7 @@ Laravel discovers the package's provider through Composer.
 
 Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 64-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
-Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. Defaults are described in the [README](../README.md#declaring-settings).
+Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. Defaults are described in the [README](../README.md#declaring-settings).
 
 Definition inheritance and value upcasting are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
@@ -64,11 +64,11 @@ Recording is optional. The package registers an internal no-op through `bindIf`.
         "organisation_id": null,
         "group": "app",
         "key": "profile",
-        "value": "{\"theme\":\"dark\"}",
-        "metadata": "{\"source\":\"settings-ui\"}",
+        "value": {"theme": "dark"},
+        "metadata": {"source": "settings-ui"},
         "revision": 3,
-        "created_at": "2026-11-30 09:00:00",
-        "updated_at": "2026-11-30 09:00:00",
+        "created_at": "2026-11-30T09:00:00Z",
+        "updated_at": "2026-11-30T09:00:00Z",
         "updated_by": "e8c6c069-4527-41da-9483-c65bbdad5d6b"
       },
       {
@@ -80,8 +80,8 @@ Recording is optional. The package registers an internal no-op through `bindIf`.
         "value": {"value": null, "secret": true},
         "metadata": null,
         "revision": 2,
-        "created_at": "2026-11-30 09:00:00",
-        "updated_at": "2026-11-30 09:00:00",
+        "created_at": "2026-11-30T09:00:00Z",
+        "updated_at": "2026-11-30T09:00:00Z",
         "updated_by": "e8c6c069-4527-41da-9483-c65bbdad5d6b"
       },
       {
@@ -90,7 +90,7 @@ Recording is optional. The package registers an internal no-op through `bindIf`.
         "organisation_id": null,
         "group": "app",
         "key": "maintenance_message",
-        "updated_at": "2026-11-30 09:00:00"
+        "updated_at": "2026-11-30T09:00:00Z"
       }
     ]
   },
@@ -101,7 +101,7 @@ Recording is optional. The package registers an internal no-op through `bindIf`.
 }
 ```
 
-Both stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. Rows in the person's own `user` scope are exported in full with `scope_id` set to the person's public UUID. Every row carries `organisation_id` (null outside an organisation). Rows the person only authored in another scope carry only `scope`, `scope_id`, `organisation_id`, `group`, `key` and `updated_at`: their value and metadata can belong to the other owner, so they are omitted just as erasure leaves the row and only clears the authorship reference. `scope_id` is the empty string for instance-like scopes and a lowercased UUID for organisation scopes; another user’s UUID and custom scope identifiers are emitted as null to protect the other owner’s identity. A secret in the person's own scope is disclosed as `"value": {"value": null, "secret": true}` with no ciphertext, so Art. 15 can see that it exists. A row is a secret when its `encryption` marker is set or its key is declared `->secret()`, so a legacy row of a declared secret stored without the marker is never exported in plaintext. A secret row's `metadata` is null: product metadata can hold a digest of the secret. An `updated_by` reference to another person on an own-scope row is emitted as null. `value` and `metadata` are otherwise JSON-encoded strings; timestamps are the UTC values stored by the writer. Internal row IDs are never exported. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID narrows the export to rows of that organisation; an invalid public or organisation UUID raises `InvalidArgumentException`. Durable data comes from the `settings` table only: the `cache:settings` store is always listed with no rows, because the memo is a per-process copy of committed rows and the export never reads it. The store stays in the result so its names match the eraser's, which still forgets the memo. There are no persistent cache keys: memo identities are process-local, so no version segment is needed.
+Both stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. Rows in the person's own `user` scope are exported in full with `scope_id` set to the person's public UUID. Every row carries `organisation_id` (null outside an organisation). Rows the person only authored in another scope carry only `scope`, `scope_id`, `organisation_id`, `group`, `key` and `updated_at`: their value and metadata can belong to the other owner, so they are omitted just as erasure leaves the row and only clears the authorship reference. `scope_id` is the empty string for instance-like scopes and a lowercased UUID for organisation scopes; another user’s UUID and custom scope identifiers are emitted as null to protect the other owner’s identity. A secret in the person's own scope is disclosed as `"value": {"value": null, "secret": true}` with no ciphertext, so Art. 15 can see that it exists. A row is a secret when its `encryption` marker is set or its key is declared `->secret()`, so a legacy row of a declared secret stored without the marker is never exported in plaintext. A secret row's `metadata` is null: product metadata can hold a digest of the secret. An `updated_by` reference to another person on an own-scope row is emitted as null. For non-secret rows, `value` and `metadata` contain decoded JSON values. PHP returns objects as `stdClass` and JSON lists as arrays. Timestamps use RFC 3339 UTC at whole-second precision, including the `updated_at` of authored references. Internal row IDs are never exported. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID narrows the export to rows of that organisation; an invalid public or organisation UUID raises `InvalidArgumentException`. Durable data comes from the `settings` table only: the `cache:settings` store is always listed with no rows, because the memo is a per-process copy of committed rows and the export never reads it. The store stays in the result so its names match the eraser's, which still forgets the memo. There are no persistent cache keys: memo identities are process-local, so no version segment is needed.
 
 ### Organisation deletion
 
@@ -125,13 +125,13 @@ Every nested key missing from a published copy takes the shipped value, includin
 
 ## Commands
 
-- `settings:check` validates configuration, including the AES-256 write cipher, tagged schemas, the storage tables, and the complete set of lock IDs from 0 through 63. It exits nonzero on failure.
-- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. Its output contains row counts.
-- `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher or the legacy `laravel-v1` marker to the current `v2:<cipher>:<key id>` marker. Dry run counts eligible rows.
+- `settings:check` validates configuration, including the AES-256 write cipher, tagged schemas, the storage tables, and the range of any existing lock IDs (0 through 63). Writes fill missing buckets. It exits nonzero on failure.
+- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. It exits nonzero and reports counts when rows are invalid or readable secrets still use unbound legacy encryption.
+- `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher, or a `v2` or `laravel-v1` marker to the current `v3:<cipher>:<key id>` marker. V3 authenticates the scope, scope ID, organisation ID, group and key. Dry run counts eligible rows.
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 
-The 1.0 backup format has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. The archive stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. User-scope rows in either version require lowercase public UUIDs. Convert older user-scope archive IDs using the product’s verified user mapping before import. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
+The private storage archive has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. The archive preserves UTC storage timestamps in `Y-m-d H:i:s` format. It stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. User-scope rows in either version require lowercase public UUIDs. Convert older user-scope archive IDs using the product’s verified user mapping before import. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
 
 New archive formats can be added under a new version while retaining version-2 export compatibility and support for importing versions 1 and 2 throughout 1.x. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 

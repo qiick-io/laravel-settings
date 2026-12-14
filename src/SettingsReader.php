@@ -31,7 +31,7 @@ final readonly class SettingsReader
             throw new InvalidArgumentException("Setting {$key} cannot be read as {$type}.");
         }
 
-        return $this->typedValue($definition, $this->resolvedRow($scope, $definition));
+        return $this->typedValue($definition, $this->resolvedRow($scope, $definition)['row'] ?? null);
     }
 
     public function secret(string $key, ScopeRef $scope): ?Secret
@@ -42,18 +42,20 @@ final readonly class SettingsReader
             throw new InvalidArgumentException("Setting {$key} cannot be read as a secret.");
         }
 
-        $row = $this->resolvedRow($scope, $definition);
+        $resolved = $this->resolvedRow($scope, $definition);
 
-        if ($row === null || $row->value === null) {
+        if ($resolved === null) {
             return null;
         }
+
+        $row = $resolved['row'];
 
         try {
             if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
                 throw new UndecryptableSettingException('The settings secret has invalid storage.');
             }
 
-            $secret = Secret::fromCiphertext($row->value, $row->encryption);
+            $secret = Secret::fromCiphertext($row->value, $row->encryption, SecretEnvelope::associatedData($resolved['scope'], $definition->group(), $key));
             $secret->reveal();
 
             return $secret;
@@ -91,7 +93,7 @@ final readonly class SettingsReader
             }
 
             // An edit form edits this scope's own values; a plain read inherits when declared.
-            $values[$definition->key] = $this->typedValue($definition, $shouldIncludeSecretFlags ? $row : $this->resolvedRow($scope, $definition));
+            $values[$definition->key] = $this->typedValue($definition, $shouldIncludeSecretFlags ? $row : ($this->resolvedRow($scope, $definition)['row'] ?? null));
         }
 
         return array_replace($values, $flags);
@@ -117,8 +119,12 @@ final readonly class SettingsReader
         return $this->memo->rows($scope, $definition->group())->get($definition->key);
     }
 
-    /** The scope's own row, or for an inheriting definition the first enclosing scope that stores a value. */
-    private function resolvedRow(ScopeRef $scope, Definition $definition): ?Setting
+    /**
+     * Preserve the row's scope for authentication when a definition inherits from an enclosing scope.
+     *
+     * @return array{row: Setting, scope: ScopeRef}|null
+     */
+    private function resolvedRow(ScopeRef $scope, Definition $definition): ?array
     {
         $candidateScopes = $definition->shouldInherit() ? $this->inheritanceChain($scope) : [$scope];
 
@@ -130,7 +136,7 @@ final readonly class SettingsReader
             $row = $this->row($candidateScope, $definition);
 
             if ($row !== null && $row->value !== null) {
-                return $row;
+                return ['row' => $row, 'scope' => $candidateScope];
             }
         }
 
