@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Date;
@@ -15,7 +16,6 @@ use Qiick\Settings\Database\SettingsArchive;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -138,18 +138,28 @@ it('restores a shared v2 envelope in two organisation settings', function (): vo
     $settings = app(SettingsContract::class);
     $first = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
     $other = ScopeRef::organisation('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff');
-    $envelope = SecretEnvelope::encrypt('synthetic shared setting');
+    $encrypter = app(Encrypter::class);
+    $ciphertext = $encrypter->encryptString('synthetic shared setting');
+    $keyId = substr(hash_hmac('sha256', 'qiick-settings-key-id', $encrypter->getKey()), 0, 16);
     $rows = array_map(fn (ScopeRef $scope): array => settingsArchiveRow([
         'scope' => $scope->scope, 'scope_id' => $scope->id, 'organisation_id' => $scope->organisationId,
-        'key' => 'token', 'value' => $envelope['ciphertext'], 'encryption' => $envelope['encryption'],
+        'key' => 'token', 'value' => $ciphertext, 'encryption' => 'v2:aes-256-cbc:'.$keyId,
     ]), [$first, $other]);
     $file = settingsArchiveFile(['version' => 2, 'settings' => $rows]);
 
     try {
         $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
-        $this->artisan('settings:verify')->assertSuccessful();
+        $this->artisan('settings:verify')->expectsOutputToContain('2 settings secrets use legacy encryption without row binding.')->assertFailed();
         expect($settings->secret('token', $first)?->reveal())->toBe('synthetic shared setting')
             ->and($settings->secret('token', $other)?->reveal())->toBe('synthetic shared setting');
+
+        $this->artisan('settings:reencrypt', ['--dry-run' => true])->expectsOutput('2 settings rows need re-encryption.')->assertSuccessful();
+        expect(DB::table('settings')->where('encryption', 'v2:aes-256-cbc:'.$keyId)->count())->toBe(2);
+        $this->artisan('settings:reencrypt')->expectsOutput('Re-encrypted 2 settings rows.')->assertSuccessful();
+        $this->artisan('settings:verify')->assertSuccessful();
+        expect($settings->secret('token', $first)?->reveal())->toBe('synthetic shared setting')
+            ->and($settings->secret('token', $other)?->reveal())->toBe('synthetic shared setting')
+            ->and(DB::table('settings')->where('encryption', 'v3:aes-256-cbc:'.$keyId)->count())->toBe(2);
     } finally {
         unlink($file);
     }
@@ -406,15 +416,16 @@ it('rolls back all inserted rows if a later chunk fails', function (): void {
     }
 });
 
-it('checks every write lock before restoring an archive', function (): void {
+it('recreates every write lock before restoring an archive', function (): void {
     $file = settingsArchiveFile(['version' => 2, 'settings' => [settingsArchiveRow()]]);
     DB::table('settings_write_locks')->where('id', 63)->delete();
 
     try {
         $this->artisan('settings:import', ['file' => $file])
-            ->expectsOutput('Could not import the settings store.')
-            ->assertExitCode(1);
-        expect(DB::table('settings')->count())->toBe(0);
+            ->expectsOutput('Imported 1 settings rows.')
+            ->assertSuccessful();
+        expect(DB::table('settings_write_locks')->orderBy('id')->pluck('id')->all())->toBe(range(0, 63))
+            ->and(DB::table('settings')->count())->toBe(1);
     } finally {
         unlink($file);
     }

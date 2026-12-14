@@ -44,20 +44,21 @@ final class CheckSettingsCommand extends Command
                     $this->error(OutputFormatter::escape($problem));
                 }
 
-                $this->error('For a disposable beta database, run php artisan migrate:fresh --seed. See UPGRADING.md#upgrading-from-a-beta.');
+                $this->error('The live settings schema needs attention. See https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#upgrading-from-a-beta.');
 
                 return self::FAILURE;
             }
 
-            $lockIds = $connection->table(SettingsWriteLock::TABLE)->useWritePdo()->orderBy('id')->pluck('id')->all();
+            $hasInvalidLockId = $connection->table(SettingsWriteLock::TABLE)->useWritePdo()
+                ->whereNotBetween('id', [0, SettingsWriteLock::MAX_BUCKET_ID])->exists();
         } catch (PDOException) {
             $this->error('Could not inspect the settings table.');
 
             return self::FAILURE;
         }
 
-        if ($lockIds !== range(0, SettingsWriteLock::MAX_BUCKET_ID)) {
-            $this->error('The settings write locks table must contain IDs 0 through '.SettingsWriteLock::MAX_BUCKET_ID.'.');
+        if ($hasInvalidLockId) {
+            $this->error('The settings write locks table has an ID outside 0 through '.SettingsWriteLock::MAX_BUCKET_ID.'. See https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#write-lock-table.');
 
             return self::FAILURE;
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Qiick\Settings\Cache\SettingsGroupMemo;
@@ -88,7 +89,15 @@ it('X1: exports exactly the stores the eraser covers', function (): void {
 });
 
 it('X2: exports the person\'s own rows with a public scope ID and no internal IDs', function (): void {
-    seedExporterSettings();
+    Date::setTestNow('2026-11-30 18:00:00 Asia/Tokyo');
+
+    try {
+        seedExporterSettings();
+    } finally {
+        Date::setTestNow();
+    }
+
+    DB::table('settings')->where('key', 'profile')->update(['updated_at' => '2026-11-30 09:30:00']);
 
     $rows = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['settings']['rows'];
     $profile = collect($rows)->firstWhere('key', 'profile');
@@ -99,11 +108,12 @@ it('X2: exports the person\'s own rows with a public scope ID and no internal ID
         ->and($profile['scope_id'])->toBe(exporterPublicId())
         ->and($profile['group'])->toBe('app')
         ->and($profile)->not->toHaveKey('secret')
-        ->and(json_decode((string) $profile['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada']])
-        ->and(json_decode((string) $profile['metadata'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => exporterPublicId()])
+        ->and($profile['value'])->toBeInstanceOf(stdClass::class)
+        ->and($profile['value']->person)->toBe(['Ada'])
+        ->and($profile['metadata']->person)->toBe(exporterPublicId())
         ->and($profile['revision'])->toBe(1)
-        ->and($profile['created_at'])->toBeString()
-        ->and($profile['updated_at'])->toBeString()
+        ->and($profile['created_at'])->toBe('2026-11-30T09:00:00Z')
+        ->and($profile['updated_at'])->toBe('2026-11-30T09:30:00Z')
         ->and($profile['updated_by'])->toBe(exporterPublicId())
         ->and($profile)->not->toHaveKey('id');
 });
@@ -146,7 +156,7 @@ it('X3: reduces rows the person authored elsewhere without exporting their value
             'group' => 'app',
 
             'key' => 'authored_by_subject',
-            'updated_at' => $timestamp,
+            'updated_at' => '2026-11-30T00:00:00Z',
         ])
         ->and($organisationAuthored)->toBe([
             'scope' => 'organisation',
@@ -157,7 +167,7 @@ it('X3: reduces rows the person authored elsewhere without exporting their value
             'group' => 'app',
 
             'key' => 'authored_by_subject_org',
-            'updated_at' => $timestamp,
+            'updated_at' => '2026-11-30T00:00:00Z',
         ]);
 });
 
@@ -180,21 +190,25 @@ it('X4: lists the memo store empty without reading it and changes nothing', func
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
 
-it('X5: returns JSON-encodable rows of scalar values and secret markers', function (): void {
+it('X5: preserves JSON objects, lists, scalars and nulls on the wire', function (): void {
     seedExporterSettings();
+    $scope = ScopeRef::of('user', exporterPublicId());
+    app(SettingsContract::class)->set(['alpha' => ['first', 'second'], 'zulu' => null], $scope);
+    DB::table('settings')->where('key', 'alpha')->update(['metadata' => '{"emptyObject":{},"emptyList":[]}']);
+    DB::table('settings')->where('key', 'zulu')->update(['metadata' => 'false']);
 
     $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
     $json = json_encode($export, JSON_THROW_ON_ERROR);
 
-    expect(json_decode($json, true, 512, JSON_THROW_ON_ERROR))->toBe($export);
+    $rows = collect(json_decode($json, flags: JSON_THROW_ON_ERROR)->settings->rows)->keyBy('key');
 
-    foreach ($export as $store) {
-        foreach ($store['rows'] as $row) {
-            foreach ($row as $value) {
-                expect(is_scalar($value) || $value === null || $value === ['value' => null, 'secret' => true])->toBeTrue();
-            }
-        }
-    }
+    expect($rows['profile']->value)->toBeInstanceOf(stdClass::class)
+        ->and($rows['alpha']->value)->toBe(['first', 'second'])
+        ->and($rows['alpha']->metadata->emptyObject)->toBeInstanceOf(stdClass::class)
+        ->and($rows['alpha']->metadata->emptyList)->toBe([])
+        ->and($rows['zulu']->value)->toBeNull()
+        ->and($rows['zulu']->metadata)->toBeFalse()
+        ->and((array) $rows['token']->value)->toBe(['value' => null, 'secret' => true]);
 });
 
 it('X6: narrows to one organisation and refuses invalid identifiers', function (): void {
@@ -206,7 +220,7 @@ it('X6: narrows to one organisation and refuses invalid identifiers', function (
     $allRows = $exporter->export(exporterUserId(), exporterPublicId())['settings']['rows'];
 
     expect(array_column($organisationRows, 'organisation_id'))->toBe([$organisation])
-        ->and(json_decode((string) $organisationRows[0]['value'], true, 512, JSON_THROW_ON_ERROR))->toBe(['person' => ['Ada at work']])
+        ->and($organisationRows[0]['value']->person)->toBe(['Ada at work'])
         ->and(count($allRows))->toBe(count($organisationRows) + 2)
         ->and(fn () => $exporter->export(exporterUserId(), exporterPublicId(), organisationId: 'not-a-uuid'))
         ->toThrow(InvalidArgumentException::class)
@@ -261,6 +275,7 @@ it('X8: discloses own secrets without ciphertext and never emits another person\
         ->and($token['value'])->toBe(['value' => null, 'secret' => true])
         ->and($token['metadata'])->toBeNull()
         ->and($token)->not->toHaveKey('encryption')
+        ->and($otherAuthor['value'])->toBe('third-party')
         ->and($otherAuthor['updated_by'])->toBeNull()
         ->and($otherAuthor['scope_id'])->toBe(exporterPublicId());
 });
@@ -292,7 +307,7 @@ it('X12: omits product metadata from a marked secret row, so a digest cannot lea
     $profile = collect($export['settings']['rows'])->firstWhere('key', 'profile');
 
     expect(json_encode($export, JSON_THROW_ON_ERROR))->not->toContain('synthetic-digest')
-        ->and($profile['metadata'])->toBeString();
+        ->and($profile['metadata']->person)->toBe(exporterPublicId());
 });
 
 it('X9: accepts other validated public IDs without exporting another person\'s scope', function (): void {
@@ -352,7 +367,7 @@ it('X10: reduces rows authored by the person outside their own scope to public f
         'group' => 'app',
 
         'key' => 'private_setting',
-        'updated_at' => $timestamp,
+        'updated_at' => '2026-11-30T00:00:00Z',
     ])
         ->and($customScope)->toBe([
             'scope' => 'team',
@@ -363,7 +378,7 @@ it('X10: reduces rows authored by the person outside their own scope to public f
             'group' => 'app',
 
             'key' => 'custom_scope_setting',
-            'updated_at' => $timestamp,
+            'updated_at' => '2026-11-30T00:00:00Z',
         ])
         ->and($internalScope)->toBe([
             'scope' => 'team',
@@ -374,7 +389,7 @@ it('X10: reduces rows authored by the person outside their own scope to public f
             'group' => 'app',
 
             'key' => 'internal_scope_setting',
-            'updated_at' => $timestamp,
+            'updated_at' => '2026-11-30T00:00:00Z',
         ])
         ->and($json)->not->toContain('another-user')
         ->and($json)->not->toContain('a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d')

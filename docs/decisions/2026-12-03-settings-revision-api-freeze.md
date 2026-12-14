@@ -10,6 +10,8 @@ The 1.0 format freezes the [version-2 envelope and row fields](../public-api.md#
 
 Archive evolution in 1.x is additive. A format with new row fields needs a new version because the version-2 importer validates the exact row shape. A new format may be offered alongside the version-2 export, with readers for versions 1 and 2 kept available.
 
+`settings:export` produces a private storage archive for `settings:import`. The frozen version-2 fields keep their UTC database timestamp representation. F53 applies to the subject-facing `SettingsExporter` GDPR export, which emits RFC 3339 UTC timestamps.
+
 ## Optional change recorder
 
 Excubia installs `qiick/laravel-audit` alongside settings. Audit implements `SettingsChangeRecorderContract` and consumes `SettingChangeData` to build activity log entries. [Excubia dependencies](https://github.com/qiick-io/excubia-app/blob/15f5c1f5dc620b7ddba5ad3366d4f66d22584629/composer.json#L24-L31), [Audit recorder](https://github.com/qiick-io/laravel-audit/blob/5ff8bdab2c1c397ae70716a2d06cd0f25b403add/src/Services/SettingsChangeLogService.php#L36-L74).

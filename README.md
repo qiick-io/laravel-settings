@@ -18,7 +18,7 @@ Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
 ## What it is / who it is for / not for
 
-**What it is.** Typed settings at instance, organisation and user scope, with encrypted secrets and a cache, plus `settings:check`.
+**What it is.** Typed settings at instance, organisation and user scope, with encrypted secrets, a per-request or per-job memo, and `settings:check`.
 
 **Who it is for.** qiick Laravel products that need one settings store instead of ad-hoc tables or `config()` for operator and user preferences.
 
@@ -33,7 +33,7 @@ PHP 8.4 or later in the 8.x series, and Laravel 12 or 13.
 Install the beta from Packagist in your Laravel application.
 
 ```bash
-composer require qiick/laravel-settings:^0.1@beta
+composer require qiick/laravel-settings:^1.0@RC
 ```
 
 ## Configuration
@@ -61,7 +61,7 @@ return [
 
 Definitions use the `app` group and allow only the `instance` scope by default. Use `in()` and `scopes()` to opt into other groups and scopes. Closures supply defaults on demand.
 
-`json()` accepts PHP lists and associative arrays. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
+`json()` accepts PHP lists and associative arrays. MySQL may reorder keys in an associative array stored as a JSON object. Use a list when order matters. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
 
 Secret definitions use `string()->secret()` and have a null default. The package reads secrets from encrypted database values. Products that provide their own environment fallback handle it in application code.
 
@@ -95,16 +95,16 @@ Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's er
 
 ## Maintenance commands
 
-`settings:verify` checks declared keys, scopes and stored encryption.
+`settings:verify` checks declared keys, scopes and stored encryption and flags secrets that still need row binding.
 
 ### Encryption format and key rotation
 
-New secrets require `app.cipher` to be AES-256-CBC or AES-256-GCM. `settings:check` fails on other ciphers. A secret's `encryption` column names its format: `v2:<cipher>:<key id>`, where `<cipher>` is the `app.cipher` it was written with and `<key id>` a 16-hex one-way fingerprint of the `APP_KEY` that wrote it. Reads take that key from `APP_KEY` / `APP_PREVIOUS_KEYS` and that cipher, so a key rotation or a change between AES-256 ciphers keeps those rows readable without a table migration. Rows written before this format carry `laravel-v1`, a bare Laravel payload read with the current `app.cipher`, `APP_KEY` and `APP_PREVIOUS_KEYS`. Any other marker, an unsupported cipher or a key id no configured key matches fails closed (`UndecryptableSettingException`).
+New and updated secrets use `v3:<cipher>:<key id>`. The cipher is AES-256-CBC or AES-256-GCM and the key ID is a 16-hex fingerprint of the writing `APP_KEY`. The scope, scope ID, organisation ID, group and key are authenticated as associated data through HKDF key derivation. Reads use the cipher in the marker and select the corresponding key from `APP_KEY` and `APP_PREVIOUS_KEYS`. The package also reads unbound `v2` secrets and bare `laravel-v1` payloads. The latter use Laravel's current `app.cipher`. Unknown formats, unmatched keys and invalid ciphertext fail closed with `UndecryptableSettingException`.
 
 To rotate `APP_KEY`:
 
 1. Move the old key into `APP_PREVIOUS_KEYS`, set the new `APP_KEY` and deploy. New writes use the new key; old rows still read.
-2. `php artisan settings:reencrypt --dry-run` counts rows under a previous key, an old cipher or `laravel-v1`; `php artisan settings:reencrypt` moves them to the current marker under the group write lock. It exits non-zero, without printing a value, when a row cannot be read.
+2. `php artisan settings:reencrypt --dry-run` counts rows under a previous key, an old cipher, `v2` or `laravel-v1`. `php artisan settings:reencrypt` upgrades them to `v3` under the group write lock. It exits non-zero when a row cannot be read and reports counts without values.
 3. Run `settings:verify`, and once a dry run reports `0` rows, remove the old key from `APP_PREVIOUS_KEYS`. Keep that key with any export or database backup taken before step 2: restoring it needs the key it was encrypted with.
 
 To change between supported write ciphers, run `settings:reencrypt` first so no `laravel-v1` row is left (it names no cipher and is read with the current one), then change the cipher (keep the old key in `APP_PREVIOUS_KEYS` if it changes) and run `settings:reencrypt` again. For AES-128 beta rows, follow the [beta upgrade steps](UPGRADING.md#upgrading-from-a-beta). A later format version ships as a reader first and becomes the writer one release later, so a rollback still reads every row.
@@ -127,7 +127,8 @@ The JSON export contains ciphertext bound to the current `APP_KEY`; export refus
 | --- | --- | --- |
 | Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, organisation key, group, key) with case-sensitive identity on every engine | S1 |
 | A secret leaks into a page, log, exception or memo | `forEdit()` exposes `has_<key>` only; `Secret` redacts every representation; the memo holds ciphertext | S2 |
-| A declared secret is stored in plaintext | writes encrypt (`encryption = v2:<cipher>:<key id>`); `settings:verify` fails on a plaintext row | S3 |
+| A declared secret is stored in plaintext | writes encrypt (`encryption = v3:<cipher>:<key id>`). `settings:verify` fails on a plaintext row | S3 |
+| Ciphertext is copied into another settings row | v3 authenticates the row identity. `settings:verify` flags unbound legacy rows for re-encryption | S17 |
 | Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data | S6 |

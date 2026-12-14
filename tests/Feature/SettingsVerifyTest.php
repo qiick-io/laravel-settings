@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Qiick\Settings\Contracts\SettingsContract;
@@ -34,7 +35,27 @@ it('verifies declared rows, encrypted values and cleared secrets', function (): 
 
     $this->artisan('settings:verify')
         ->expectsOutput('Verified 4 settings rows.')
+        ->doesntExpectOutputToContain('failed verification')
+        ->doesntExpectOutputToContain('without row binding')
         ->assertSuccessful();
+});
+
+it('flags even one readable unbound v2 secret and points to re-encryption', function (): void {
+    $encrypter = app(Encrypter::class);
+    $keyId = substr(hash_hmac('sha256', 'qiick-settings-key-id', $encrypter->getKey()), 0, 16);
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'group' => 'app', 'key' => 'token',
+        'value' => json_encode($encrypter->encryptString('synthetic v2 secret'), JSON_THROW_ON_ERROR),
+        'encryption' => 'v2:aes-256-cbc:'.$keyId,
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    $this->artisan('settings:verify')
+        ->expectsOutputToContain('1 settings secrets use legacy encryption without row binding.')
+        ->expectsOutputToContain('php artisan settings:reencrypt --dry-run')
+        ->doesntExpectOutputToContain('failed verification')
+        ->doesntExpectOutputToContain('synthetic')
+        ->assertFailed();
 });
 
 it('fails verification for rows that cannot round-trip through the declared settings API', function (string $policy): void {

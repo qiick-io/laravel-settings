@@ -7,15 +7,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Added
 
 - Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
-
-### Added (pre-RC schema headroom)
-
 - Per-organisation settings: `settings.organisation_id` plus a generated `organisation_key` in the unique key `(scope, scope_id, organisation_key, group, key)`; `ScopeRef::userInOrganisation()`, `ScopeRef::inOrganisation()` and `ScopeRef::of(..., $organisationId)`. The write-lock bucket hashes the organisation too.
-- `Definition::inherits()`: opt-in reads from user in organisation to organisation to instance to default. `forEdit()` stays the scope's own.
-- `Definition::version($version, $upcaster)` and `settings.value_version`: older value shapes are upcast on read; a newer row reads the default and reports `SettingTypeMismatchException`.
+- `Definition::inherits()` (internal): opt-in reads from user in organisation to organisation to instance to default. `forEdit()` stays the scope's own.
+- `Definition::version($version, $upcaster)` and `settings.value_version` (internal): older value shapes are upcast on read; a newer row reads the default and reports `SettingTypeMismatchException`.
 - `SettingsChangeRecorderContract` with `SettingChangeData`, called inside the write transaction with old and new values (secrets `[redacted]`); `NullSettingsChangeRecorder` is the default binding.
 - `SettingsEraser` and `SettingsExporter` accept an organisation ID and narrow to its rows; export rows carry `organisation_id`. `OrganisationScopeUnsupportedException` is removed.
 - Archive version 2 carries `organisation_id` and `value_version`. Both versions accept user-scope rows with lowercase public UUIDs. `settings:check` requires the new columns.
+- `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
+- `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
+- `settings:check` fails when the `settings` table lacks `updated_by`.
+- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `{"value": null, "secret": true}`, and is covered by the X1–X12 conformance checks.
 
 ### Upgrade notes
 
@@ -25,15 +26,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Security
 
-- Secret settings use the `v2:<cipher>:<key id>` marker. New writes and `settings:check` require AES-256-CBC or AES-256-GCM. Existing supported envelopes can still be read under their configured key and cipher.
+- New and updated secrets use `v3:<cipher>:<key id>` and authenticate the row identity. `settings:verify` flags unbound secrets and `settings:reencrypt` upgrades them in place. New writes and `settings:check` require AES-256-CBC or AES-256-GCM. Existing supported envelopes can still be read under their configured key and cipher.
 - User scopes store lowercase public UUIDs for global and per-organisation settings. Update events and change records carry the same UUIDs, and GDPR erasure and export match the owner by public UUID.
-
-### Added
-
-- `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
-- `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
-- `settings:check` fails when the `settings` table lacks `updated_by`.
-- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `{"value": null, "secret": true}`, and is covered by the X1–X12 conformance checks.
+- Archive validation and import mark the decoded rows as sensitive parameters and no longer pass on the JSON decoder's exception, so a stack trace that records arguments (`zend.exception_ignore_args=0`) never carries archive values or ciphertext.
 
 ### Changed
 
@@ -44,7 +39,6 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `SettingsExporter` treats a row as a secret when its key is declared `->secret()` even if the row lacks its `encryption` marker, and exports a secret row's `metadata` as null, so neither a legacy plaintext secret nor a digest in product metadata leaves the package.
 - A published config missing a nested key (for example `'migrations' => []`) now takes the shipped value for it, so `SETTINGS_MIGRATIONS_LOAD` applies there too.
 - `settings:export` keeps a beta database's null stamps as null; only `settings:import` fills them with the restore time.
-
 - Renamed exceptions with a role suffix: `StaleSetting` → `StaleSettingException`, `UndecryptableSetting` → `UndecryptableSettingException`, `SettingTypeMismatch` → `SettingTypeMismatchException`.
 - Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.
 - Moved commands to `Console\Commands` and made their names verb-first: `SettingsImportCommand` → `ImportSettingsCommand`, `SettingsExportCommand` → `ExportSettingsCommand`, `SettingsReencryptCommand` → `ReencryptSettingsCommand`, `SettingsVerifyCommand` → `VerifySettingsCommand`; `CheckSettingsCommand` kept its name and moved namespace.
@@ -54,6 +48,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Renamed internal `SettingsConfig::boolean()` to `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument to `shouldIncludeSecretFlags`.
 - Named storage limits and archive constants, split `SettingsArchive::restore()` into validation and write steps, and split the service provider's registration by feature. No behaviour changed.
 - `settings:import` reports malformed JSON as an invalid archive (`InvalidArgumentException`) instead of passing `json_decode()`'s `JsonException` on.
+- GDPR export returns decoded JSON for non-secret values and metadata and formats timestamps in UTC as RFC 3339.
 
 ### Removed
 
@@ -63,10 +58,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 - Reject a configured scope ID column that collides with organisation or value-version columns and reject edit fields that collide with secret presence flags.
 - Read the value replaced by a write from the current locked row, including when a MySQL or MariaDB caller opened an earlier repeatable-read snapshot.
-
-### Security
-
-- Archive validation and import mark the decoded rows as sensitive parameters and no longer pass on the JSON decoder's exception, so a stack trace that records arguments (`zend.exception_ignore_args=0`) never carries archive values or ciphertext.
+- Settings writes recreate missing lock buckets after a schema dump or table truncation. Schema check failures link to the upgrade guide.
 
 ## [0.1.0-beta.2] - 2026-11-27
 

@@ -18,17 +18,21 @@ final readonly class Secret implements JsonSerializable, Stringable
     private function __construct(
         #[SensitiveParameter] private string $ciphertext,
         private ?string $encryption,
+        #[SensitiveParameter] private string $associatedData,
     ) {}
 
     /** @internal */
-    public static function fromCiphertext(#[SensitiveParameter] string $ciphertext, ?string $encryption): self
-    {
-        return new self($ciphertext, $encryption);
+    public static function fromCiphertext(
+        #[SensitiveParameter] string $ciphertext,
+        ?string $encryption,
+        #[SensitiveParameter] string $associatedData,
+    ): self {
+        return new self($ciphertext, $encryption, $associatedData);
     }
 
     public function reveal(): string
     {
-        return SecretEnvelope::decrypt($this->encryption, $this->ciphertext);
+        return SecretEnvelope::decrypt($this->encryption, $this->ciphertext, $this->associatedData);
     }
 
     public function __toString(): string

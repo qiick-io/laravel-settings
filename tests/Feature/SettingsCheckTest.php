@@ -25,7 +25,8 @@ it('registers the settings deploy check in Artisan', function (): void {
 it('reports when the settings table is missing', function (): void {
     $this->artisan('settings:check')
         ->expectsOutput('The settings table is missing.')
-        ->expectsOutputToContain('UPGRADING.md#upgrading-from-a-beta')
+        ->expectsOutputToContain('https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#upgrading-from-a-beta')
+        ->doesntExpectOutputToContain('migrate:fresh')
         ->assertExitCode(1);
 });
 
@@ -50,7 +51,7 @@ it('reports when the write locks table is missing', function (): void {
 
         $this->artisan('settings:check')
             ->expectsOutput('The settings write locks table is missing.')
-            ->doesntExpectOutput('The settings write locks table must contain IDs 0 through 63.')
+            ->doesntExpectOutputToContain('has an ID outside')
             ->assertExitCode(1);
     } finally {
         $this->artisan('migrate:rollback')->assertSuccessful();
@@ -168,7 +169,7 @@ it('rejects a PAD SPACE collation on a MySQL-family natural key column', functio
     'NO PAD collations are specific to MySQL and MariaDB.',
 );
 
-it('rejects an incomplete set of write lock rows at deploy time', function (string $case): void {
+it('allows missing write lock rows and rejects out-of-range IDs at deploy time', function (string $case): void {
     $this->artisan('migrate')->assertSuccessful();
 
     try {
@@ -182,9 +183,13 @@ it('rejects an incomplete set of write lock rows at deploy time', function (stri
             $locks->insert(['id' => 64]);
         }
 
-        $this->artisan('settings:check')
-            ->expectsOutput('The settings write locks table must contain IDs 0 through 63.')
-            ->assertExitCode(1);
+        if ($case === 'missing row') {
+            $this->artisan('settings:check')->assertSuccessful();
+        } else {
+            $this->artisan('settings:check')
+                ->expectsOutputToContain('The settings write locks table has an ID outside 0 through 63.')
+                ->assertExitCode(1);
+        }
     } finally {
         $this->artisan('migrate:rollback')->assertSuccessful();
     }
