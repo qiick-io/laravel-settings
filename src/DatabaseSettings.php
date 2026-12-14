@@ -6,11 +6,12 @@ namespace Qiick\Settings;
 
 use BackedEnum;
 use Qiick\Settings\Cache\SettingsGroupMemo;
+use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Database\SettingsTable;
 use SensitiveParameter;
 
 /** @internal Implements the typed settings API on the application's database. */
-final readonly class DatabaseSettings implements Settings
+final readonly class DatabaseSettings implements SettingsContract
 {
     public function __construct(
         private SettingsReader $reader,
@@ -66,12 +67,12 @@ final readonly class DatabaseSettings implements Settings
 
     public function all(string $group, ?ScopeRef $scope = null): array
     {
-        return $this->reader->group($group, $scope ?? ScopeRef::instance(), withSecretFlags: false);
+        return $this->reader->group($group, $scope ?? ScopeRef::instance(), shouldIncludeSecretFlags: false);
     }
 
     public function forEdit(string $group, ?ScopeRef $scope = null): array
     {
-        return $this->reader->group($group, $scope ?? ScopeRef::instance(), withSecretFlags: true);
+        return $this->reader->group($group, $scope ?? ScopeRef::instance(), shouldIncludeSecretFlags: true);
     }
 
     public function revision(string $group, ?ScopeRef $scope = null): int

@@ -10,6 +10,7 @@ use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 
 /** @internal Resolves stored values and defaults without exposing secret settings. */
@@ -30,7 +31,7 @@ final readonly class SettingsReader
             throw new InvalidArgumentException("Setting {$key} cannot be read as {$type}.");
         }
 
-        return $this->typedValue($definition, $this->row($scope, $definition));
+        return $this->typedValue($definition, $this->resolvedRow($scope, $definition)['row'] ?? null);
     }
 
     public function secret(string $key, ScopeRef $scope): ?Secret
@@ -41,22 +42,24 @@ final readonly class SettingsReader
             throw new InvalidArgumentException("Setting {$key} cannot be read as a secret.");
         }
 
-        $row = $this->row($scope, $definition);
+        $resolved = $this->resolvedRow($scope, $definition);
 
-        if ($row === null || $row->value === null) {
+        if ($resolved === null) {
             return null;
         }
 
+        $row = $resolved['row'];
+
         try {
-            if ($row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($row->value)) {
-                throw new UndecryptableSetting('The settings secret has invalid storage.');
+            if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
+                throw new UndecryptableSettingException('The settings secret has invalid storage.');
             }
 
-            $secret = Secret::fromCiphertext($row->value);
+            $secret = Secret::fromCiphertext($row->value, $row->encryption, SecretEnvelope::associatedData($resolved['scope'], $definition->group(), $key));
             $secret->reveal();
 
             return $secret;
-        } catch (UndecryptableSetting $exception) {
+        } catch (UndecryptableSettingException $exception) {
             if ($this->config->shouldUseStrictEncryption()) {
                 throw $exception;
             }
@@ -66,7 +69,7 @@ final readonly class SettingsReader
     }
 
     /** @return array<array-key, mixed> */
-    public function group(string $group, ScopeRef $scope, bool $withSecretFlags): array
+    public function group(string $group, ScopeRef $scope, bool $shouldIncludeSecretFlags): array
     {
         $rows = $this->memo->rows($scope, $group);
         $values = [];
@@ -80,15 +83,17 @@ final readonly class SettingsReader
             $row = $rows->get($definition->key);
 
             if ($definition->isSecret()) {
-                if ($withSecretFlags) {
-                    $flags['has_'.$definition->key] = $row?->encryption === Setting::LARAVEL_ENCRYPTION
+                if ($shouldIncludeSecretFlags) {
+                    $flags['has_'.$definition->key] = $row !== null
+                        && SecretEnvelope::isKnownMarker($row->encryption)
                         && is_string($row->value);
                 }
 
                 continue;
             }
 
-            $values[$definition->key] = $this->typedValue($definition, $row);
+            // An edit form edits this scope's own values; a plain read inherits when declared.
+            $values[$definition->key] = $this->typedValue($definition, $shouldIncludeSecretFlags ? $row : ($this->resolvedRow($scope, $definition)['row'] ?? null));
         }
 
         return array_replace($values, $flags);
@@ -114,16 +119,66 @@ final readonly class SettingsReader
         return $this->memo->rows($scope, $definition->group())->get($definition->key);
     }
 
+    /**
+     * Preserve the row's scope for authentication when a definition inherits from an enclosing scope.
+     *
+     * @return array{row: Setting, scope: ScopeRef}|null
+     */
+    private function resolvedRow(ScopeRef $scope, Definition $definition): ?array
+    {
+        $candidateScopes = $definition->shouldInherit() ? $this->inheritanceChain($scope) : [$scope];
+
+        foreach ($candidateScopes as $candidateScope) {
+            if (! in_array($candidateScope->scope, $definition->scopeNames(), true)) {
+                continue;
+            }
+
+            $row = $this->row($candidateScope, $definition);
+
+            if ($row !== null && $row->value !== null) {
+                return ['row' => $row, 'scope' => $candidateScope];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The scope, then its organisation (for a per-organisation scope), then the instance.
+     *
+     * @return list<ScopeRef>
+     */
+    private function inheritanceChain(ScopeRef $scope): array
+    {
+        $chain = [$scope];
+
+        if ($scope->organisationId !== null && $scope->scope !== 'organisation') {
+            $chain[] = ScopeRef::organisation($scope->organisationId);
+        }
+
+        if ($scope->scope !== 'instance') {
+            $chain[] = ScopeRef::instance();
+        }
+
+        return $chain;
+    }
+
     private function typedValue(Definition $definition, #[SensitiveParameter] ?Setting $row): mixed
     {
         if ($row === null || $row->value === null) {
             return $definition->defaultValue();
         }
 
-        $value = $definition->fromStoredValue($row->value);
+        try {
+            $value = $definition->fromStoredValue($definition->upcast($row->value, $row->storedValueVersion()));
+        } catch (SettingTypeMismatchException $exception) {
+            $this->reporter->report($exception);
+
+            return $definition->defaultValue();
+        }
 
         if ($row->encryption !== null || ! $definition->accepts($value)) {
-            $this->reporter->report(new SettingTypeMismatch("Stored setting {$definition->key} does not match its declared type."));
+            $this->reporter->report(new SettingTypeMismatchException("Stored setting {$definition->key} does not match its declared type."));
 
             return $definition->defaultValue();
         }

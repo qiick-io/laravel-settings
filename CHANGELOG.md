@@ -4,6 +4,62 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added
+
+- Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
+- Per-organisation settings: `settings.organisation_id` plus a generated `organisation_key` in the unique key `(scope, scope_id, organisation_key, group, key)`; `ScopeRef::userInOrganisation()`, `ScopeRef::inOrganisation()` and `ScopeRef::of(..., $organisationId)`. The write-lock bucket hashes the organisation too.
+- `Definition::inherits()` (internal): opt-in reads from user in organisation to organisation to instance to default. `forEdit()` stays the scope's own.
+- `Definition::version($version, $upcaster)` and `settings.value_version` (internal): older value shapes are upcast on read; a newer row reads the default and reports `SettingTypeMismatchException`.
+- `SettingsChangeRecorderContract` with `SettingChangeData`, called inside the write transaction with old and new values (secrets `[redacted]`); `NullSettingsChangeRecorder` is the default binding.
+- `SettingsEraser` and `SettingsExporter` accept an organisation ID and narrow to its rows; export rows carry `organisation_id`. `OrganisationScopeUnsupportedException` is removed.
+- Archive version 2 carries `organisation_id` and `value_version`. Both versions accept user-scope rows with lowercase public UUIDs. `settings:check` requires the new columns.
+- `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
+- `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
+- `settings:check` fails when the `settings` table lacks `updated_by`.
+- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `{"value": null, "secret": true}`, and is covered by the X1–X12 conformance checks.
+
+### Upgrade notes
+
+- Public class names, namespaces and command class names changed before 1.0. Update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-for-10).
+- Recreate the settings tables in a disposable beta database to apply the updated create migration. It widens `scope_id` to 64 characters and `encryption` to 255, adds the nullable `updated_by` column, and uses NO PAD binary collations and UTC `dateTime` columns. Before restoring a beta archive, map user-scope IDs to the owners' lowercase public UUIDs. See [Upgrading from a beta](UPGRADING.md#upgrading-from-a-beta).
+- Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
+
+### Security
+
+- New and updated secrets use `v3:<cipher>:<key id>` and authenticate the row identity. `settings:verify` flags unbound secrets and `settings:reencrypt` upgrades them in place. New writes and `settings:check` require AES-256-CBC or AES-256-GCM. Existing supported envelopes can still be read under their configured key and cipher.
+- User scopes store lowercase public UUIDs for global and per-organisation settings. Update events and change records carry the same UUIDs, and GDPR erasure and export match the owner by public UUID.
+- Archive validation and import mark the decoded rows as sensitive parameters and no longer pass on the JSON decoder's exception, so a stack trace that records arguments (`zend.exception_ignore_args=0`) never carries archive values or ciphertext.
+
+### Changed
+
+- Require PHP 8.4 or later.
+- `settings.created_at` and `settings.updated_at` are non-null, folded into `create_settings_table`; recreate the database. An archive row with null stamps is restored with the restore time.
+- `settings.migrations.load` reads `SETTINGS_MIGRATIONS_LOAD` (default `true`).
+- `SettingsExporter` exports an own secret as `"value": {"value": null, "secret": true}` instead of a flat `secret` flag, reads durable data from the `settings` table only and lists `cache:settings` with no rows instead of reading the in-process memo. The internal `SettingsGroupMemo::exportScope()` is removed.
+- `SettingsExporter` treats a row as a secret when its key is declared `->secret()` even if the row lacks its `encryption` marker, and exports a secret row's `metadata` as null, so neither a legacy plaintext secret nor a digest in product metadata leaves the package.
+- A published config missing a nested key (for example `'migrations' => []`) now takes the shipped value for it, so `SETTINGS_MIGRATIONS_LOAD` applies there too.
+- `settings:export` keeps a beta database's null stamps as null; only `settings:import` fills them with the restore time.
+- Renamed exceptions with a role suffix: `StaleSetting` → `StaleSettingException`, `UndecryptableSetting` → `UndecryptableSettingException`, `SettingTypeMismatch` → `SettingTypeMismatchException`.
+- Moved interfaces to `Contracts` with a role suffix: `Settings` → `Qiick\Settings\Contracts\SettingsContract`, `SettingsActorResolver` → `Qiick\Settings\Contracts\SettingsActorResolverContract`, `SettingsSchema` → `Qiick\Settings\Contracts\SettingsSchemaContract`.
+- Moved commands to `Console\Commands` and made their names verb-first: `SettingsImportCommand` → `ImportSettingsCommand`, `SettingsExportCommand` → `ExportSettingsCommand`, `SettingsReencryptCommand` → `ReencryptSettingsCommand`, `SettingsVerifyCommand` → `VerifySettingsCommand`; `CheckSettingsCommand` kept its name and moved namespace.
+- Published configuration now uses literal defaults instead of calling package code; the two static default helpers are removed before the RC, so no deprecated aliases ship.
+- MySQL and MariaDB use NO PAD binary collations (`utf8mb4_0900_bin` / `utf8mb4_nopad_bin`) for the natural key, so trailing spaces are part of its identity on every engine. All date columns are `dateTime` with values written from PHP in UTC and no database default.
+- The in-process memo has no persistent cache keys, so its identities need no version segment. `docs/public-api.md` now states that adding a method to an application-implemented contract is a breaking change, and `docs/reference-schema.md` records why no `schema_version` column is added before 1.0.
+- Renamed internal `SettingsConfig::boolean()` to `bool()` and `SettingsReader::group()`'s `withSecretFlags` argument to `shouldIncludeSecretFlags`.
+- Named storage limits and archive constants, split `SettingsArchive::restore()` into validation and write steps, and split the service provider's registration by feature. No behaviour changed.
+- `settings:import` reports malformed JSON as an invalid archive (`InvalidArgumentException`) instead of passing `json_decode()`'s `JsonException` on.
+- GDPR export returns decoded JSON for non-secret values and metadata and formats timestamps in UTC as RFC 3339.
+
+### Removed
+
+- Removed `settings.columns.legacy_scope_id` and numeric scope ID dual writes. Writes and archive restores use the canonical string identifier configured by `settings.columns.scope_id`. See [UPGRADING.md](UPGRADING.md#010-beta2-to-the-10-release-candidate) for existing configurations.
+
+### Fixed
+
+- Reject a configured scope ID column that collides with organisation or value-version columns and reject edit fields that collide with secret presence flags.
+- Read the value replaced by a write from the current locked row, including when a MySQL or MariaDB caller opened an earlier repeatable-read snapshot.
+- Settings writes recreate missing lock buckets after a schema dump or table truncation. Schema check failures link to the upgrade guide.
+
 ## [0.1.0-beta.2] - 2026-11-27
 
 Release candidate contract for 1.0. No public API, configuration or schema change since `0.1.0-beta.1`.

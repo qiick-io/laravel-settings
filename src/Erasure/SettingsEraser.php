@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\Settings\Erasure;
 
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -17,7 +18,13 @@ use Qiick\Settings\Models\Setting;
 use RuntimeException;
 use SensitiveParameter;
 
-/** @api Erases the settings stored for one person using the fleet erasure contract. */
+/**
+ * @api Erases the settings stored for one person using the fleet erasure contract.
+ *
+ * With an organisation, only rows of that organisation (`organisation_id`) are touched:
+ * the person's own per-organisation settings are deleted and their authorship of that
+ * organisation's rows is cleared; their global settings and other organisations stay.
+ */
 final readonly class SettingsEraser
 {
     public const string DELETE = 'delete';
@@ -33,6 +40,8 @@ final readonly class SettingsEraser
     ) {}
 
     /**
+     * The fleet signature includes the internal user key, but ownership uses the public UUID.
+     *
      * @param  'delete'|'anonymise'  $mode
      * @param  list<string>  $publicIds
      * @param  list<string>  $identifiers
@@ -48,33 +57,45 @@ final readonly class SettingsEraser
     ): ErasureReport {
         $this->validate($userPublicId, $mode, $publicIds, $identifiers);
 
-        if ($organisationId !== null) {
-            throw new OrganisationScopeUnsupportedException('Settings erasure does not support an organisation scope.');
+        if ($organisationId !== null && ! Str::isUuid($organisationId)) {
+            throw new InvalidArgumentException('The organisation ID must be a UUID.');
         }
 
         try {
             $connection = $this->table->connection();
+            $scopeColumn = $this->config->scopeIdColumn();
+            $publicId = strtolower($userPublicId);
             $rows = $connection->table(Setting::TABLE)->useWritePdo()
-                ->where('scope', 'user')->where($this->config->scopeIdColumn(), $userId);
+                ->where('scope', 'user')->where($scopeColumn, $publicId);
+            // Rows the person last wrote in other scopes stay; only the reference to them goes.
+            $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', $publicId)
+                ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $publicId));
 
-            return $connection->transaction(function () use ($connection, $rows, $userId, $mode, $dryRun): ErasureReport {
+            if ($organisationId !== null) {
+                $rows->where('organisation_id', strtolower($organisationId));
+                $authoredRows->where('organisation_id', strtolower($organisationId));
+            }
+
+            return $connection->transaction(function () use ($connection, $rows, $authoredRows, $publicId, $mode, $dryRun): ErasureReport {
                 if ($dryRun) {
                     $rowCount = $rows->count();
+                    $authoredCount = $authoredRows->count();
                 } else {
                     // A new group may be created after any enumeration of this user's groups.
                     $this->locks->acquireAll($connection);
                     $rowCount = $rows->delete();
+                    $authoredCount = $authoredRows->update(['updated_by' => null]);
                 }
 
-                $memoCount = $this->memo->countScope('user', $userId);
+                $memoCount = $this->memo->countScope('user', $publicId);
                 $report = new ErasureReport('qiick/laravel-settings', $mode, $dryRun, [
-                    'settings' => $this->counts($rowCount),
+                    'settings' => $this->counts($rowCount, $authoredCount),
                     'cache:settings' => $this->counts($memoCount),
                 ]);
 
                 if (! $dryRun) {
-                    $connection->afterCommit(function () use ($userId, $report): void {
-                        $this->memo->forgetScope('user', $userId);
+                    $connection->afterCommit(function () use ($publicId, $report): void {
+                        $this->memo->forgetScope('user', $publicId);
                         $this->events->dispatch(new SubjectErasedEvent($report));
                     });
                 }
@@ -114,12 +135,12 @@ final readonly class SettingsEraser
         }
     }
 
-    /** @return array{deleted: int, anonymised: 0, kept: 0, reason: null} */
-    private function counts(int $count): array
+    /** @return array{deleted: int, anonymised: int, kept: 0, reason: null} */
+    private function counts(int $deletedCount, int $anonymisedCount = 0): array
     {
         return [
-            'deleted' => $count,
-            'anonymised' => 0,
+            'deleted' => $deletedCount,
+            'anonymised' => $anonymisedCount,
             'kept' => 0,
             'reason' => null,
         ];

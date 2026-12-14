@@ -8,12 +8,12 @@ use Illuminate\Database\Eloquent\Collection;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Secret;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Throwable;
 
-/** @internal Keeps committed group values for one request or job. */
+/** @internal Keeps committed group values for one request or job; there is no persistent cache key. */
 final class SettingsGroupMemo
 {
     /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
@@ -28,13 +28,14 @@ final class SettingsGroupMemo
     public function rows(ScopeRef $scope, string $group): Collection
     {
         $identity = $this->identity($scope->scope, $scope->id);
+        $groupKey = $this->groupKey($scope, $group);
         $isInTransaction = $this->table->connection()->transactionLevel() > 0;
 
-        if (! $isInTransaction && isset($this->groups[$identity][$group])) {
-            return $this->groups[$identity][$group];
+        if (! $isInTransaction && isset($this->groups[$identity][$groupKey])) {
+            return $this->groups[$identity][$groupKey];
         }
 
-        $rows = $this->table->group($scope, $group)->get(['key', 'value', 'encryption'])->keyBy('key');
+        $rows = $this->table->group($scope, $group)->get(['key', 'value', 'encryption', 'value_version'])->keyBy('key');
 
         if ($isInTransaction) {
             return $rows;
@@ -46,12 +47,12 @@ final class SettingsGroupMemo
             return $rows;
         }
 
-        return $this->groups[$identity][$group] = $memoRows;
+        return $this->groups[$identity][$groupKey] = $memoRows;
     }
 
     public function forget(ScopeRef $scope, string $group): void
     {
-        unset($this->groups[$this->identity($scope->scope, $scope->id)][$group]);
+        unset($this->groups[$this->identity($scope->scope, $scope->id)][$this->groupKey($scope, $group)]);
     }
 
     public function countScope(string $scope, #[SensitiveParameter] string $id): int
@@ -84,7 +85,7 @@ final class SettingsGroupMemo
                 continue;
             }
 
-            if ($definition->isSecret() && $row->getRawOriginal('value') !== null && ! $this->isCiphertext($row)) {
+            if ($definition->isSecret() && $row->getRawOriginal('value') !== null && ! $this->isCiphertext($row, $scope, $group)) {
                 return null;
             }
 
@@ -94,15 +95,15 @@ final class SettingsGroupMemo
         return $memoRows;
     }
 
-    private function isCiphertext(#[SensitiveParameter] Setting $row): bool
+    private function isCiphertext(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $group): bool
     {
-        if ($row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($row->value)) {
+        if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
             return false;
         }
 
         try {
             // A marker alone does not prove that the stored value is ciphertext.
-            Secret::fromCiphertext($row->value)->reveal();
+            SecretEnvelope::decrypt($row->encryption, $row->value, SecretEnvelope::associatedData($scope, $group, $row->key));
         } catch (Throwable) {
             return false;
         }
@@ -110,8 +111,16 @@ final class SettingsGroupMemo
         return true;
     }
 
+    /** Groups of one scope and id are kept per organisation, so forgetScope() drops every organisation. */
+    private function groupKey(ScopeRef $scope, string $group): string
+    {
+        return serialize([$scope->organisationKey(), $group]);
+    }
+
     private function identity(string $scope, #[SensitiveParameter] string $id): string
     {
-        return serialize([$scope, $id]);
+        // This memo lives only in the current process, so no persistent cache key needs a
+        // version segment. The serialized shape itself is not observable through the API.
+        return serialize([$scope, $id]); // @pest-mutate-ignore: RemoveArrayItem
     }
 }

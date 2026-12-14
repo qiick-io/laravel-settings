@@ -4,16 +4,15 @@ declare(strict_types=1);
 
 namespace Qiick\Settings\Database;
 
-use Illuminate\Contracts\Encryption\StringEncrypter;
-use Illuminate\Encryption\Encrypter;
 use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
-use Qiick\Settings\Secret;
+use Qiick\Settings\SettingTypeMismatchException;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Throwable;
 
@@ -22,26 +21,37 @@ final readonly class SettingsVerification
 {
     public function __construct(private SettingsConfig $config, private DefinitionRegistry $registry) {}
 
-    /** @return array{total: int, invalid: int} */
+    /** @return array{total: int, invalid: int, unbound: int} */
     public function inspect(): array
     {
         $definitions = $this->registry->definitions();
         $total = 0;
         $invalid = 0;
+        $unbound = 0;
 
         foreach (Setting::query()->useWritePdo()->cursor() as $row) {
             $total++;
 
             if (! $this->isValid($row, $definitions)) {
                 $invalid++;
+
+                continue;
+            }
+
+            if ($row->encryption !== null && ! SecretEnvelope::isRowBound($row->encryption)) {
+                $unbound++;
             }
         }
 
-        return ['total' => $total, 'invalid' => $invalid];
+        return ['total' => $total, 'invalid' => $invalid, 'unbound' => $unbound];
     }
 
-    /** @param array<array-key, Definition> $definitions */
-    public function isValid(#[SensitiveParameter] Setting $row, array $definitions, ?StringEncrypter $encrypter = null): bool
+    /**
+     * @param  array<array-key, Definition>  $definitions
+     * @param  bool  $mustUseCurrentKey  a secret must decrypt with the current `APP_KEY`
+     *                                   alone, as an archive bound to that key requires
+     */
+    public function isValid(#[SensitiveParameter] Setting $row, array $definitions, bool $mustUseCurrentKey = false): bool
     {
         $definition = $definitions[$row->key] ?? null;
 
@@ -61,36 +71,31 @@ final readonly class SettingsVerification
         }
 
         if ($row->encryption === null) {
-            return $value === null
-                || (! $definition->isSecret() && $definition->accepts($definition->fromStoredValue($row->value)));
+            if ($value === null) {
+                return true;
+            }
+
+            try {
+                // A row newer than its definition, or one the upcaster cannot read, is invalid.
+                $currentValue = $definition->upcast($row->value, $row->storedValueVersion());
+            } catch (SettingTypeMismatchException) {
+                return false;
+            }
+
+            return ! $definition->isSecret() && $definition->accepts($definition->fromStoredValue($currentValue));
         }
 
-        if (! $definition->isSecret() || $row->encryption !== Setting::LARAVEL_ENCRYPTION || ! is_string($value)) {
+        if (! $definition->isSecret() || ! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($value)) {
             return false;
         }
 
         try {
-            if ($encrypter === null) {
-                Secret::fromCiphertext($value)->reveal();
-            } else {
-                $encrypter->decryptString($value);
-            }
+            SecretEnvelope::decrypt($row->encryption, $value, SecretEnvelope::associatedData($scope, $row->group, $row->key), $mustUseCurrentKey);
 
             return true;
         } catch (Throwable) {
             return false;
         }
-    }
-
-    public function currentEncrypter(): Encrypter
-    {
-        $cipher = config('app.cipher');
-
-        if (! is_string($cipher)) {
-            throw new InvalidArgumentException('app.cipher must name the Laravel cipher.');
-        }
-
-        return new Encrypter(app(Encrypter::class)->getKey(), $cipher);
     }
 
     public function scopeOf(#[SensitiveParameter] Setting $row): ScopeRef
@@ -101,9 +106,16 @@ final readonly class SettingsVerification
             throw new InvalidArgumentException('A settings row has an invalid scope identifier.');
         }
 
-        $scope = ScopeRef::of($row->scope, $identity);
+        $organisationId = $row->getRawOriginal('organisation_id');
 
-        if ($scope->id !== $identity) {
+        if ($organisationId !== null && ! is_string($organisationId)) {
+            throw new InvalidArgumentException('A settings row has an invalid organisation identifier.');
+        }
+
+        $scope = ScopeRef::of($row->scope, $identity, $organisationId);
+
+        // An organisation scope implies its own organisation, so the stored column must say so too.
+        if ($scope->id !== $identity || $scope->organisationId !== $organisationId) {
             throw new InvalidArgumentException('A settings row has a noncanonical scope identifier.');
         }
 

@@ -6,8 +6,8 @@ namespace Qiick\Settings\Tests\Support;
 
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
-use Qiick\Settings\Settings;
-use Qiick\Settings\StaleSetting;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\StaleSettingException;
 use RuntimeException;
 use Throwable;
 
@@ -85,6 +85,7 @@ final class SettingsWriteRace
         if ($pid === -1) {
             fclose($parent);
             fclose($child);
+
             throw new RuntimeException('Could not fork a settings writer.');
         }
 
@@ -126,9 +127,9 @@ final class SettingsWriteRace
             });
             fwrite($socket, "ready\n");
             $this->message($socket);
-            app(Settings::class)->set([$key => $key], expectedRevision: 0);
+            app(SettingsContract::class)->set([$key => $key], expectedRevision: 0);
             fwrite($socket, "saved\n");
-        } catch (StaleSetting) {
+        } catch (StaleSettingException) {
             fwrite($socket, "stale\n");
         } catch (Throwable $exception) {
             fwrite($socket, 'error '.$exception::class."\n");

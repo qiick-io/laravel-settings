@@ -6,56 +6,134 @@ Laravel discovers the package's provider through Composer.
 
 - `Qiick\Settings\Definition` (class)
 - `Qiick\Settings\Erasure\ErasureReport` (class)
-- `Qiick\Settings\Erasure\OrganisationScopeUnsupportedException` (class)
 - `Qiick\Settings\Erasure\SettingsEraser` (class)
+- `Qiick\Settings\Export\SettingsExporter` (class)
 - `Qiick\Settings\Events\SettingsUpdatedEvent` (class)
 - `Qiick\Settings\Events\SubjectErasedEvent` (class)
 - `Qiick\Settings\ScopeRef` (class)
 - `Qiick\Settings\ScopeRegistry` (class)
 - `Qiick\Settings\Secret` (class)
-- `Qiick\Settings\Settings` (interface)
-- `Qiick\Settings\SettingsSchema` (interface)
-- `Qiick\Settings\SettingTypeMismatch` (class)
-- `Qiick\Settings\StaleSetting` (class)
-- `Qiick\Settings\UndecryptableSetting` (class)
+- `Qiick\Settings\Contracts\SettingsActorResolverContract` (interface)
+- `Qiick\Settings\Contracts\SettingsChangeRecorderContract` (interface)
+- `Qiick\Settings\Contracts\SettingsContract` (interface)
+- `Qiick\Settings\Contracts\SettingsSchemaContract` (interface)
+- `Qiick\Settings\SettingTypeMismatchException` (class)
+- `Qiick\Settings\StaleSettingException` (class)
+- `Qiick\Settings\UndecryptableSettingException` (class)
 - `Qiick\Settings\Testing\ArraySettingsSchema` (class)
+- `Qiick\Settings\Data\SettingChangeData` (class)
 
-`ScopeRef` exposes its scope name and identifier as readonly strings. Use `instance()` for instance settings, `organisation($uuid)` for an organisation, and `user($user)` for a user. An organisation UUID is normalized to lowercase.
+`ScopeRef` exposes its scope name and identifier as readonly strings and its organisation as a readonly nullable `organisationId`. Use `instance()` for instance settings, `organisation($uuid)` for an organisation, `user($user)` for a user's global settings and `userInOrganisation($user, $uuid)` (or `->inOrganisation($uuid)` on any identified scope other than `organisation`) for settings that apply inside one organisation. An organisation scope's `organisationId` is its own id. `ScopeRef::of($scope, $id, $organisationId = null)` builds any of them. User scopes take the user’s `public_id` UUID. With `ScopeRef::of('user', $id)`, pass that UUID directly. User and organisation UUIDs are normalized to lowercase. An organisation is identified by its immutable UUID. The scope, scope ID and organisation identify the owner: a user's global settings and their settings in each organisation are separate groups with separate revisions.
 
-Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 36-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
+Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 64-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
-Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. Defaults are described in the [README](../README.md#declaring-settings).
+Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. Defaults are described in the [README](../README.md#declaring-settings).
 
-Tag `SettingsSchema` implementations with `SettingsSchema::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes.
+Definition inheritance and value upcasting are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
+
+Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes. A non-secret key named `has_<secret key>` is reserved if it shares a group and any scope with that secret, because `forEdit()` uses it as a presence flag.
 
 `Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
 
-`Settings` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatch`.
+`SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
-`Settings::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSetting`.
+`SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
-`set()` and `forget()` dispatch one `SettingsUpdatedEvent` per changed group after the outer transaction commits. The event carries the scope, group and written key names. Listeners read settings through the typed API if they need the new values.
+Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
-`SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their canonical string scope ID. Passing an organisation ID raises `OrganisationScopeUnsupportedException`, including in dry runs. A dry run returns the counts without modifying either store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
+Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own binding after both packages. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
+
+`set()` and `forget()` dispatch one `SettingsUpdatedEvent` per changed group after the outer transaction commits. The event carries the scope reference, group and written key names. User scope IDs and organisation IDs are lowercase public UUIDs. An instance-like scope carries an empty ID, and custom scope IDs come from the product. Use non-sensitive public identifiers for custom scopes. Listeners read settings through the typed API if they need the new values.
+
+`SettingsActorResolverContract::actorPublicId()` names who is writing: a public UUID, or null for console, queue and system writes. `set()` and `forget()` store it lowercased in `settings.updated_by` and reject any other value with `InvalidArgumentException`. The default reads the UUID `public_id` of the user on the default guard and records null without one. A product whose writes also come from API keys, MCP clients or other guards binds its own implementation in the container. `updated_by` holds only the actor UUID. The product’s audit integration records the actor type when it needs to distinguish users, API keys and MCP clients.
+
+### Erasure and GDPR export
+
+`SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their lowercase `$userPublicId` and clear `updated_by` on other rows the user last wrote, matched by `$userPublicId`, reported as `anonymised` in the `settings` store. With an organisation ID (a UUID, else `InvalidArgumentException`), both steps apply only to rows whose `organisation_id` is that organisation: the person's settings in it are deleted and their authorship of its rows cleared, while their global settings and other organisations stay. A dry run returns the counts without modifying either store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
+
+`SettingsExporter::export($userId, $userPublicId, $publicIds = [], $organisationId = null)` is the GDPR Art. 15 / 20 counterpart. Both keep `$userId` and `$publicIds` for fleet signature compatibility and match user scope ownership by `$userPublicId`. Additional IDs and identifiers do not match setting rows. Store person-owned settings in the built-in `user` scope. A product that puts personal data in custom scopes owns erasure and export for those scopes. The export returns the same two store names the eraser reports:
+
+```json
+{
+  "settings": {
+    "basis": "observed",
+    "rows": [
+      {
+        "scope": "user",
+        "scope_id": "e8c6c069-4527-41da-9483-c65bbdad5d6b",
+        "organisation_id": null,
+        "group": "app",
+        "key": "profile",
+        "value": {"theme": "dark"},
+        "metadata": {"source": "settings-ui"},
+        "revision": 3,
+        "created_at": "2026-11-30T09:00:00Z",
+        "updated_at": "2026-11-30T09:00:00Z",
+        "updated_by": "e8c6c069-4527-41da-9483-c65bbdad5d6b"
+      },
+      {
+        "scope": "user",
+        "scope_id": "e8c6c069-4527-41da-9483-c65bbdad5d6b",
+        "organisation_id": null,
+        "group": "credentials",
+        "key": "token",
+        "value": {"value": null, "secret": true},
+        "metadata": null,
+        "revision": 2,
+        "created_at": "2026-11-30T09:00:00Z",
+        "updated_at": "2026-11-30T09:00:00Z",
+        "updated_by": "e8c6c069-4527-41da-9483-c65bbdad5d6b"
+      },
+      {
+        "scope": "instance",
+        "scope_id": "",
+        "organisation_id": null,
+        "group": "app",
+        "key": "maintenance_message",
+        "updated_at": "2026-11-30T09:00:00Z"
+      }
+    ]
+  },
+  "cache:settings": {
+    "basis": "observed",
+    "rows": []
+  }
+}
+```
+
+Both stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. Rows in the person's own `user` scope are exported in full with `scope_id` set to the person's public UUID. Every row carries `organisation_id` (null outside an organisation). Rows the person only authored in another scope carry only `scope`, `scope_id`, `organisation_id`, `group`, `key` and `updated_at`: their value and metadata can belong to the other owner, so they are omitted just as erasure leaves the row and only clears the authorship reference. `scope_id` is the empty string for instance-like scopes and a lowercased UUID for organisation scopes; another user’s UUID and custom scope identifiers are emitted as null to protect the other owner’s identity. A secret in the person's own scope is disclosed as `"value": {"value": null, "secret": true}` with no ciphertext, so Art. 15 can see that it exists. A row is a secret when its `encryption` marker is set or its key is declared `->secret()`, so a legacy row of a declared secret stored without the marker is never exported in plaintext. A secret row's `metadata` is null: product metadata can hold a digest of the secret. An `updated_by` reference to another person on an own-scope row is emitted as null. For non-secret rows, `value` and `metadata` contain decoded JSON values. PHP returns objects as `stdClass` and JSON lists as arrays. Timestamps use RFC 3339 UTC at whole-second precision, including the `updated_at` of authored references. Internal row IDs are never exported. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID narrows the export to rows of that organisation; an invalid public or organisation UUID raises `InvalidArgumentException`. Durable data comes from the `settings` table only: the `cache:settings` store is always listed with no rows, because the memo is a per-process copy of committed rows and the export never reads it. The store stays in the result so its names match the eraser's, which still forgets the memo. There are no persistent cache keys: memo identities are process-local, so no version segment is needed.
+
+### Organisation deletion
+
+`forget()` clears a value and retains the row and its revision. When a product permanently removes an organisation, delete its settings in the product’s organisation deletion transaction using its lowercase UUID as a bound parameter:
+
+```sql
+DELETE FROM settings WHERE organisation_id = ?
+```
+
+This includes the organisation scope and any user or custom scopes within it. Keep settings writes for the organisation quiescent during deletion and prevent them after it. After commit, discard any scoped settings instances that could have memoized that organisation.
 
 ## Configuration
 
 Publish `config/settings.php` with the `settings-config` tag.
 
-- `settings.migrations.load` controls whether Laravel discovers the package migrations. Defaults to `true`.
+- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`.
+
+Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. Defaults to `scope_id`.
-- `settings.columns.legacy_scope_id` names an optional numeric identifier column to keep in sync. Defaults to `null`.
-- `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSetting` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
+- `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
 
 ## Commands
 
-- `settings:check` validates configuration and tagged schemas, the storage tables, and the complete set of lock IDs from 0 through 63. It exits nonzero on failure.
-- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. Its output contains row counts.
-- `settings:reencrypt [--dry-run]` moves rows encrypted with a previous Laravel key to the current key. Dry run counts eligible rows.
+- `settings:check` validates configuration, including the AES-256 write cipher, tagged schemas, the storage tables, and the range of any existing lock IDs (0 through 63). Writes fill missing buckets. It exits nonzero on failure.
+- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. It exits nonzero and reports counts when rows are invalid or readable secrets still use unbound legacy encryption.
+- `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher, or a `v2` or `laravel-v1` marker to the current `v3:<cipher>:<key id>` marker. V3 authenticates the scope, scope ID, organisation ID, group and key. Dry run counts eligible rows.
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 
-The backup has a top-level integer `version` of `1` and a `settings` list. Rows contain the canonical scope reference, group, key, JSON value, encryption marker, revision, metadata and UTC timestamps. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
+The private storage archive has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. The archive preserves UTC storage timestamps in `Y-m-d H:i:s` format. It stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. User-scope rows in either version require lowercase public UUIDs. Convert older user-scope archive IDs using the product’s verified user mapping before import. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
+
+New archive formats can be added under a new version while retaining version-2 export compatibility and support for importing versions 1 and 2 throughout 1.x. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
 ## Storage
 
@@ -64,3 +142,5 @@ When `settings.migrations.load` is enabled, the package creates the `settings` a
 ## Deprecation policy
 
 Starting with 1.0.0, public APIs are versioned using Semantic Versioning. A deprecation in a minor release includes a migration path in the upgrade guide and changelog. The deprecated API remains available until the next major release. Classes marked `@internal` may change as the implementation evolves.
+
+Applications can implement `SettingsContract`, `SettingsSchemaContract`, `SettingsActorResolverContract` and `SettingsChangeRecorderContract`. Adding a method to one of these interfaces requires a major release even when the package ships a default implementation. The same rule applies to any other contract an application may implement.

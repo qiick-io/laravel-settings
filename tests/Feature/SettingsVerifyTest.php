@@ -3,11 +3,12 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -25,22 +26,42 @@ beforeEach(function (): void {
         Definition::string('secondary')->secret(),
         Definition::enum('policy', VerifiedSettingsPolicy::class),
     ]));
-    app()->tag('verification-settings-schema', SettingsSchema::class);
+    app()->tag('verification-settings-schema', SettingsSchemaContract::class);
 });
 
 it('verifies declared rows, encrypted values and cleared secrets', function (): void {
-    $settings = app(Settings::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'plain setting', 'token' => 'synthetic secret', 'secondary' => null, 'policy' => VerifiedSettingsPolicy::Required]);
 
     $this->artisan('settings:verify')
         ->expectsOutput('Verified 4 settings rows.')
+        ->doesntExpectOutputToContain('failed verification')
+        ->doesntExpectOutputToContain('without row binding')
         ->assertSuccessful();
+});
+
+it('flags even one readable unbound v2 secret and points to re-encryption', function (): void {
+    $encrypter = app(Encrypter::class);
+    $keyId = substr(hash_hmac('sha256', 'qiick-settings-key-id', $encrypter->getKey()), 0, 16);
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'group' => 'app', 'key' => 'token',
+        'value' => json_encode($encrypter->encryptString('synthetic v2 secret'), JSON_THROW_ON_ERROR),
+        'encryption' => 'v2:aes-256-cbc:'.$keyId,
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    $this->artisan('settings:verify')
+        ->expectsOutputToContain('1 settings secrets use legacy encryption without row binding.')
+        ->expectsOutputToContain('php artisan settings:reencrypt --dry-run')
+        ->doesntExpectOutputToContain('failed verification')
+        ->doesntExpectOutputToContain('synthetic')
+        ->assertFailed();
 });
 
 it('fails verification for rows that cannot round-trip through the declared settings API', function (string $policy): void {
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => $policy, 'encryption' => null],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'name', 'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR), 'encryption' => 'laravel-v1'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'policy', 'value' => $policy, 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'name', 'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR), 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -50,9 +71,9 @@ it('fails verification for rows that cannot round-trip through the declared sett
 
 it('fails verification without printing stored values or undeclared identifiers', function (): void {
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => '"synthetic plaintext"', 'encryption' => null],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'secondary', 'value' => '"synthetic invalid ciphertext"', 'encryption' => 'laravel-v1'],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'synthetic undeclared identifier', 'value' => null, 'encryption' => null],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => '"synthetic plaintext"', 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'secondary', 'value' => '"synthetic invalid ciphertext"', 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'synthetic undeclared identifier', 'value' => null, 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -63,9 +84,9 @@ it('fails verification without printing stored values or undeclared identifiers'
 
 it('fails verification if the row uses a different group or an unauthorized scope', function (): void {
     DB::table('settings')->insert([
-        ['scope' => 'instance', 'scope_id' => '', 'group' => 'other', 'key' => 'name', 'value' => null],
-        ['scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null],
-        ['scope' => 'instance', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null],
+        ['scope' => 'instance', 'scope_id' => '', 'group' => 'other', 'key' => 'name', 'value' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'user', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'scope_id' => '42', 'group' => 'app', 'key' => 'name', 'value' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -87,6 +108,7 @@ it('rejects a single encrypted row with an unsupported algorithm', function (): 
         'scope' => 'instance', 'group' => 'app', 'key' => 'token',
         'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR),
         'encryption' => 'future-v2',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
 
     $this->artisan('settings:verify')

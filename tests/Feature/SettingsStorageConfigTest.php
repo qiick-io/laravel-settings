@@ -6,7 +6,7 @@ use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Laravel\SettingsServiceProvider;
 
 it('loads the storage options from the configuration file at boot', function (): void {
-    expect(config('settings.columns'))->toBe(['scope_id' => 'scope_id', 'legacy_scope_id' => null])
+    expect(config('settings.columns'))->toBe(['scope_id' => 'scope_id'])
         ->and(config('settings.encryption'))->toBe(['strict' => true]);
 });
 
@@ -15,7 +15,6 @@ it('supplies nested defaults for an older published configuration', function ():
     $settingsConfig = $this->app->make(SettingsConfig::class);
 
     expect($settingsConfig->scopeIdColumn())->toBe('scope_id')
-        ->and($settingsConfig->legacyScopeIdColumn())->toBeNull()
         ->and($settingsConfig->shouldUseStrictEncryption())->toBeTrue();
 });
 
@@ -23,7 +22,6 @@ it('supports an alternative scope column and explicitly disabled strict encrypti
     config([
         'settings.migrations.load' => false,
         'settings.columns.scope_id' => 'scope_ref',
-        'settings.columns.legacy_scope_id' => 'scope_id',
         'settings.encryption.strict' => false,
     ]);
     $settingsConfig = $this->app->make(SettingsConfig::class);
@@ -31,7 +29,6 @@ it('supports an alternative scope column and explicitly disabled strict encrypti
     $settingsConfig->validateStorageOptions();
 
     expect($settingsConfig->scopeIdColumn())->toBe('scope_ref')
-        ->and($settingsConfig->legacyScopeIdColumn())->toBe('scope_id')
         ->and($settingsConfig->shouldUseStrictEncryption())->toBeFalse();
 });
 
@@ -45,17 +42,30 @@ it('fails boot when a present storage option is invalid', function (string $opti
     'null strict' => ['settings.encryption.strict', null],
     'null scope column' => ['settings.columns.scope_id', null],
     'empty scope column' => ['settings.columns.scope_id', ''],
+    'overlong scope column' => ['settings.columns.scope_id', str_repeat('a', 64)],
+    'scope column beyond the index limit' => ['settings.columns.scope_id', str_repeat('a', 65)],
     'column expression' => ['settings.columns.scope_id', 'scope_id->name'],
-    'invalid legacy' => ['settings.columns.legacy_scope_id', []],
-    'duplicate columns' => ['settings.columns.legacy_scope_id', 'scope_id'],
+    'organisation ID column' => ['settings.columns.scope_id', 'organisation_id'],
+    'organisation key column' => ['settings.columns.scope_id', 'organisation_key'],
+    'value version column' => ['settings.columns.scope_id', 'value_version'],
 ]);
+
+it('accepts a scope column at the longest indexable name length', function (): void {
+    $column = str_repeat('a', 63);
+    config(['settings.columns.scope_id' => $column]);
+
+    expect($this->app->make(SettingsConfig::class)->scopeIdColumn())->toBe($column);
+});
 
 it('keeps scope column aliases separate from the other settings columns', function (string $column): void {
     config(['settings.columns.scope_id' => strtoupper($column)]);
 
     expect(fn () => $this->app->make(SettingsConfig::class)->validateStorageOptions())
         ->toThrow(InvalidArgumentException::class, 'settings.columns.scope_id');
-})->with(['id', 'scope', 'group', 'key', 'value', 'encryption', 'revision', 'metadata', 'created_at', 'updated_at']);
+})->with([
+    'id', 'scope', 'organisation_id', 'organisation_key', 'group', 'key', 'value', 'encryption',
+    'value_version', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at',
+]);
 
 it('reports the configured key if storage validation fails during the deploy check', function (): void {
     config(['settings.encryption.strict' => 'synthetic-invalid-option']);

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Auth\GenericUser;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
 
@@ -26,26 +26,26 @@ it('rejects invalid organisation identifiers for both factories', function (): v
         ->and(fn () => ScopeRef::of('organisation', 'synthetic-invalid-id'))->toThrow(InvalidArgumentException::class);
 });
 
-it('converts an authenticatable key to a string and preserves existing string keys', function (int|string $id, string $identifier): void {
-    $user = Mockery::mock(Authenticatable::class);
-    $user->shouldReceive('getAuthIdentifier')->once()->andReturn($id);
+it('uses the lowercase public UUID independently of the authentication key', function (int|string $id): void {
+    $publicId = '019ac1eb-c03f-76f8-811e-9de4e8e953c8';
+    $user = new GenericUser(['id' => $id, 'public_id' => strtoupper($publicId)]);
     $scope = ScopeRef::user($user);
 
     expect($scope->scope)->toBe('user')
-        ->and($scope->id)->toBe($identifier)
-        ->and(ScopeRef::of('user', $identifier))->toEqual($scope);
+        ->and($scope->id)->toBe($publicId)
+        ->and(ScopeRef::of('user', strtoupper($publicId)))->toEqual($scope);
 })->with([
-    'integer' => [42, '42'],
-    'string with a leading zero' => ['042', '042'],
-    'UUID' => ['019ac1eb-c03f-76f8-811e-9de4e8e953c8', '019ac1eb-c03f-76f8-811e-9de4e8e953c8'],
+    'integer' => [42],
+    'string with a leading zero' => ['042'],
+    'UUID' => ['bbbbbbbb-cccc-4ddd-8eee-ffffffffffff'],
 ]);
 
-it('rejects an authenticatable without a supported key', function (mixed $id): void {
-    $user = Mockery::mock(Authenticatable::class);
-    $user->shouldReceive('getAuthIdentifier')->once()->andReturn($id);
+it('requires a valid public UUID even if the authentication key is valid', function (mixed $publicId): void {
+    $user = new GenericUser(['id' => '019ac1eb-c03f-76f8-811e-9de4e8e953c8', 'public_id' => $publicId]);
 
-    expect(fn () => ScopeRef::user($user))->toThrow(InvalidArgumentException::class);
-})->with([[null], [true], [[]]]);
+    expect(fn () => ScopeRef::user($user))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => ScopeRef::of('user', '4711'))->toThrow(InvalidArgumentException::class);
+})->with([[null], [true], [[]], ['4711']]);
 
 it('resolves custom scopes from the current application', function (): void {
     expect(fn () => ScopeRef::of('project', ''))->toThrow(InvalidArgumentException::class);
@@ -68,19 +68,21 @@ it('rejects a nonempty identifier for an instance-like scope', function (): void
 });
 
 it('rejects identifiers that cannot round trip through the scope column', function (string $id): void {
-    expect(fn () => ScopeRef::of('user', $id))->toThrow(InvalidArgumentException::class);
+    app(ScopeRegistry::class)->register('member');
+    expect(fn () => ScopeRef::of('member', $id))->toThrow(InvalidArgumentException::class);
 })->with([
     'empty identifier' => [''],
-    'overlength identifier' => [str_repeat('a', 37)],
+    'overlength identifier' => [str_repeat('a', 65)],
     'invalid UTF-8' => ["\xff"],
     'null byte' => ["a\0b"],
     'space padding' => ['id '],
 ]);
 
-it('accepts the 36-character scope identifier limit', function (): void {
-    $id = str_repeat('é', 36);
+it('accepts a 64-character custom scope identifier', function (): void {
+    app(ScopeRegistry::class)->register('member');
+    $id = str_repeat('é', 64);
 
-    expect(ScopeRef::of('user', $id)->id)->toBe($id);
+    expect(ScopeRef::of('member', $id)->id)->toBe($id);
 });
 
 it('rejects invalid and duplicate scope registrations', function (): void {

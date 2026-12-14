@@ -20,9 +20,10 @@ final class ScopeRegistry
         $this->register('user');
     }
 
+    /** `$instanceLike` keeps its beta name: products pass it as a named argument, so renaming it breaks them. */
     public function register(string $scope, bool $instanceLike = false): void
     {
-        if (! StorageIdentifier::isValid($scope, 32)) {
+        if (! StorageIdentifier::isValid($scope, StorageIdentifier::MAX_SCOPE_NAME_LENGTH)) {
             throw new InvalidArgumentException('A settings scope name must fit in the scope column.');
         }
 

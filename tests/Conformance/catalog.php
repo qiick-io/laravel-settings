@@ -21,13 +21,13 @@ return [
     [
         'id' => 'C1',
         'tag' => 'schema',
-        'description' => 'users baseline: bigint id; UUID public_id UNIQUE (or subject divergence); nullable unique lowercase username; locale; timezone default UTC; nullable password; deleted_at; is_active; last_login_*; Fortify 2FA columns',
+        'description' => 'users baseline: bigint id; NOT NULL UUID public_id UNIQUE (or subject divergence); NOT NULL email; email_verified_at; remember_token; created_at/updated_at; nullable unique lowercase username; locale; timezone default UTC; nullable password; deleted_at; is_active; last_login_*; Fortify 2FA columns',
         'decision' => 'knowledge/decisions/2026-11-19-fleet-core-schema',
     ],
     [
         'id' => 'C2',
         'tag' => 'schema',
-        'description' => 'No users.organisation_id; organisations use UUID PK and membership UNIQUE(organisation_id,user_id); with hasOrganisations, principals.organisation_id is NOT NULL (principals may be the membership table)',
+        'description' => 'No users.organisation_id; organisations use UUID PK and membership UNIQUE(organisation_id,user_id); organisation-scoped principals require an organisation (instance principals may have none)',
         'decision' => 'knowledge/decisions/2026-11-22-principal-organisation-required-in-multi-tenant-products',
     ],
     [
@@ -83,7 +83,7 @@ return [
     [
         'id' => 'C11',
         'tag' => 'schema',
-        'description' => 'API key columns complete; expires_at and previous_key_valid_until are dateTime, never MySQL TIMESTAMP',
+        'description' => 'API key columns complete (public_id, or the declared apiKeysPublicIdColumn); expires_at and previous_key_valid_until are dateTime, never MySQL TIMESTAMP',
         'decision' => 'knowledge/decisions/2026-11-20-core-hardening',
         'engines' => ['pgsql', 'mysql'],
     ],
@@ -175,7 +175,7 @@ return [
     [
         'id' => 'C26',
         'tag' => 'file',
-        'description' => 'OpenAPI document exists, declares openapi 3.1.x, and every named api/v1 route appears as an exact path+method pair (honours servers prefix)',
+        'description' => 'OpenAPI document exists (hook path or resources/openapi), declares openapi 3.1.x, every named api/v1 route appears as an exact path+method pair and every documented api/v1 operation has a route (honours servers prefix)',
         'decision' => 'knowledge/decisions/2026-11-20-core-hardening',
     ],
     [
@@ -211,7 +211,7 @@ return [
     [
         'id' => 'C32',
         'tag' => 'behaviour',
-        'description' => 'Encrypted casts cover 2FA/webhook/OIDC/SAML/passkey secrets; key_hash stays plain SHA-256; APP_PREVIOUS_KEYS rotation works',
+        'description' => 'Encrypted casts cover 2FA/webhook/OIDC/SAML/passkey secrets; key_hash is a versioned SHA-256 digest ($sha256$v=1$<hex>; legacy plain hex verifies only); APP_PREVIOUS_KEYS rotation works',
         'decision' => 'knowledge/decisions/2026-11-20-core-hardening',
     ],
     [
@@ -248,7 +248,7 @@ return [
     [
         'id' => 'C71',
         'tag' => 'behaviour',
-        'description' => 'events_enabled true, register_permission_check_method false, Gate::before inactive for Spatie-shaped non-user actors; role detach clears resolver and API actors are denied super-admin (proved hooks; usesLaravelAccess)',
+        'description' => 'events_enabled true, register_permission_check_method false, Gate::before inactive for Spatie-shaped generic actors; role detach clears resolver and API actors are denied super-admin (proved hooks; usesLaravelAccess)',
         'decision' => 'knowledge/decisions/2026-11-22-laravel-access-package',
     ],
     [
@@ -280,5 +280,48 @@ return [
         'tag' => 'schema',
         'description' => 'Every foreign key is served by an index: its columns lead an index, unique index or primary key of its table (every engine; PostgreSQL and SQLite never add one themselves)',
         'decision' => 'knowledge/decisions/2026-11-24-fleet-conventions',
+    ],
+    [
+        'id' => 'C77',
+        'tag' => 'behaviour',
+        'description' => 'The same super-admin user passes a product policy exception as a web actor and is denied as a scoped API actor (usesLaravelAccess)',
+        'decision' => 'knowledge/decisions/2026-11-22-laravel-access-package',
+    ],
+    [
+        'id' => 'C78',
+        'tag' => 'behaviour',
+        'description' => 'users.email unique case-insensitively on every engine (a raw case-variant insert fails); the user model stores email lower-cased and trimmed; fortify.lowercase_usernames on',
+        'decision' => 'knowledge/decisions/2026-11-19-fleet-core-schema',
+    ],
+    [
+        'id' => 'C79',
+        'tag' => 'schema',
+        'description' => 'users date columns (email_verified_at, two_factor_confirmed_at, last_login_at, created_at, updated_at, deleted_at) are dateTime, not MySQL TIMESTAMP (MySQL and MariaDB; skipped on other engines, where the two types are alike)',
+        'decision' => 'knowledge/decisions/2026-11-24-fleet-conventions',
+    ],
+    // C80–C83: wire formats (F53), approved with the general standards on 2026-12-10.
+    [
+        'id' => 'C80',
+        'tag' => 'behaviour',
+        'description' => 'API instants (every *_at key and every date-and-time string) are RFC 3339 date-time in UTC: T and Z upper case, offset Z or +00:00, never -00:00 or a bare Y-m-d H:i:s',
+        'decision' => 'knowledge/decisions/2026-12-10-security-and-release-standards-decisions',
+    ],
+    [
+        'id' => 'C81',
+        'tag' => 'behaviour',
+        'description' => 'Language tags the product offers and emits are BCP 47 (RFC 5646 §2.1) language[-Script][-REGION][-variant] in canonical case; never en_US',
+        'decision' => 'knowledge/decisions/2026-12-10-security-and-release-standards-decisions',
+    ],
+    [
+        'id' => 'C82',
+        'tag' => 'behaviour',
+        'description' => 'The product time zone rules accept the IANA zones of the shared fixture and refuse offsets, abbreviations, wrong case and unknown names',
+        'decision' => 'knowledge/decisions/2026-12-10-security-and-release-standards-decisions',
+    ],
+    [
+        'id' => 'C83',
+        'tag' => 'behaviour',
+        'description' => 'Products that store phone numbers (hasPhoneNumbers) accept only E.164 (+, country code 1-9, at most 15 digits) at the validation boundary; skipped otherwise',
+        'decision' => 'knowledge/decisions/2026-12-10-security-and-release-standards-decisions',
     ],
 ];

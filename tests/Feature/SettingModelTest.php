@@ -36,7 +36,7 @@ it('round-trips JSON values with their original type', function (mixed $value): 
     'null' => [null],
 ]);
 
-it('keeps raw values and the internal ID out of model serialization', function (): void {
+it('keeps raw values, the author and the internal ID out of model serialization', function (): void {
     $setting = new Setting;
     $setting->setRawAttributes([
         'id' => 42,
@@ -44,11 +44,12 @@ it('keeps raw values and the internal ID out of model serialization', function (
         'value' => '"sensitive"',
         'metadata' => '{"source":"private"}',
         'revision' => '7',
+        'updated_by' => '042',
     ]);
 
     expect($setting->toArray())->toBe(['key' => 'example', 'revision' => 7]);
 
-    $setting->makeVisible(['id', 'value', 'metadata'])->makeHidden('revision');
+    $setting->makeVisible(['id', 'value', 'metadata', 'updated_by'])->makeHidden('revision');
 
     expect($setting->toArray())->toBe(['key' => 'example']);
 });

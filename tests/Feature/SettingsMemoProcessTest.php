@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
-use Qiick\Settings\Settings;
-use Qiick\Settings\SettingsSchema;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -17,8 +17,8 @@ it('sees a separate process commit on the next request', function (): void {
     }
 
     app()->instance('process-settings-schema', new ArraySettingsSchema([Definition::string('name')]));
-    app()->tag('process-settings-schema', SettingsSchema::class);
-    $settings = app(Settings::class);
+    app()->tag('process-settings-schema', SettingsSchemaContract::class);
+    $settings = app(SettingsContract::class);
     $settings->set(['name' => 'first process']);
     expect($settings->string('name'))->toBe('first process');
 
@@ -28,7 +28,7 @@ it('sees a separate process commit on the next request', function (): void {
     if ($pid === 0) {
         try {
             app()->forgetScopedInstances();
-            app(Settings::class)->set(['name' => 'second process']);
+            app(SettingsContract::class)->set(['name' => 'second process']);
             DB::disconnect();
             exit(0);
         } catch (Throwable) {
@@ -43,5 +43,5 @@ it('sees a separate process commit on the next request', function (): void {
         ->and($settings->string('name'))->toBe('first process');
 
     app()->forgetScopedInstances();
-    expect(app(Settings::class)->string('name'))->toBe('second process');
+    expect(app(SettingsContract::class)->string('name'))->toBe('second process');
 });

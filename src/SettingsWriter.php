@@ -5,19 +5,23 @@ declare(strict_types=1);
 namespace Qiick\Settings;
 
 use BackedEnum;
-use Illuminate\Contracts\Encryption\StringEncrypter;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
+use Qiick\Settings\Contracts\SettingsActorResolverContract;
+use Qiick\Settings\Contracts\SettingsChangeRecorderContract;
+use Qiick\Settings\Data\SettingChangeData;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Database\SettingsWriteLock;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 
 /** @internal Validates and stores a batch with one new revision per changed group. */
@@ -30,6 +34,8 @@ final readonly class SettingsWriter
         private DefinitionRegistry $definitions,
         private SettingsGroupMemo $memo,
         private Dispatcher $events,
+        private SettingsActorResolverContract $actors,
+        private SettingsChangeRecorderContract $recorder,
     ) {}
 
     /** @param array<array-key, mixed> $values */
@@ -55,7 +61,7 @@ final readonly class SettingsWriter
                 $current = $this->table->lockedRevision($scope, $group);
 
                 if ($expectedRevision !== null && $expectedRevision !== $current) {
-                    throw new StaleSetting('The settings group revision changed.');
+                    throw new StaleSettingException('The settings group revision changed.');
                 }
 
                 $this->write($connection, $scope, $group, $prepared[$group], SettingsTable::nextRevision($current));
@@ -76,7 +82,7 @@ final readonly class SettingsWriter
 
     /**
      * @param  array<array-key, mixed>  $values
-     * @return array<array-key, list<array{key: string, value: ?string, encryption: ?string}>>
+     * @return array<array-key, list<array{key: string, value: ?string, encryption: ?string, value_version: int, is_secret: bool}>>
      */
     private function prepare(#[SensitiveParameter] array $values, ScopeRef $scope): array
     {
@@ -90,14 +96,19 @@ final readonly class SettingsWriter
                 throw new InvalidArgumentException('A settings key is undeclared or disallowed in this scope.');
             }
 
-            $prepared[$definition->group()][] = ['key' => $definition->key, ...$this->encode($definition, $value)];
+            $prepared[$definition->group()][] = [
+                'key' => $definition->key,
+                ...$this->encode($definition, $scope, $value),
+                'value_version' => $definition->valueVersion(),
+                'is_secret' => $definition->isSecret(),
+            ];
         }
 
         return $prepared;
     }
 
     /** @return array{value: ?string, encryption: ?string} */
-    private function encode(Definition $definition, #[SensitiveParameter] mixed $value): array
+    private function encode(Definition $definition, ScopeRef $scope, #[SensitiveParameter] mixed $value): array
     {
         if ($value === null) {
             return ['value' => null, 'encryption' => null];
@@ -110,8 +121,7 @@ final readonly class SettingsWriter
         $encryption = null;
 
         if ($definition->isSecret() && is_string($value)) {
-            $value = app(StringEncrypter::class)->encryptString($value);
-            $encryption = Setting::LARAVEL_ENCRYPTION;
+            ['encryption' => $encryption, 'ciphertext' => $value] = SecretEnvelope::encrypt($value, SecretEnvelope::associatedData($scope, $definition->group(), $definition->key));
         } elseif ($value instanceof BackedEnum) {
             $value = $value->value;
         }
@@ -126,39 +136,103 @@ final readonly class SettingsWriter
         }
     }
 
-    /** @param list<array{key: string, value: ?string, encryption: ?string}> $values */
+    /**
+     * Upserts the group's values and hands each change to the recorder, inside the caller's transaction.
+     *
+     * @param  list<array{key: string, value: ?string, encryption: ?string, value_version: int, is_secret: bool}>  $values
+     */
     private function write(Connection $connection, ScopeRef $scope, string $group, array $values, int $revision): void
     {
+        // A locking read sees the rows being replaced even if the caller already established an InnoDB snapshot.
+        $previousRowsByKey = $this->table->group($scope, $group)
+            ->whereIn('key', array_column($values, 'key'))
+            ->toBase()
+            ->lockForUpdate()
+            ->get(['key', 'value', 'encryption'])
+            ->keyBy('key')
+            ->all();
         $scopeColumn = $this->config->scopeIdColumn();
-        $legacyColumn = $this->config->legacyScopeIdColumn();
         $timestamp = Date::now('UTC')->toDateTimeString();
+        $actorPublicId = $this->actorPublicId();
         $rows = [];
-        $updatedColumns = ['value', 'encryption', 'revision', 'updated_at'];
-
-        if ($legacyColumn !== null) {
-            $updatedColumns[] = $legacyColumn;
-        }
+        $updatedColumns = ['value', 'encryption', 'value_version', 'revision', 'updated_by', 'updated_at'];
 
         foreach ($values as $value) {
-            $row = [
+            $rows[] = [
                 'scope' => $scope->scope,
                 $scopeColumn => $scope->id,
+                'organisation_id' => $scope->organisationId,
                 'group' => $group,
                 'key' => $value['key'],
                 'value' => $value['value'],
                 'encryption' => $value['encryption'],
+                'value_version' => $value['value_version'],
                 'revision' => $revision,
+                'updated_by' => $actorPublicId,
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ];
-
-            if ($legacyColumn !== null) {
-                $row[$legacyColumn] = ctype_digit($scope->id) ? $scope->id : null;
-            }
-
-            $rows[] = $row;
         }
 
-        $connection->table(Setting::TABLE)->upsert($rows, ['scope', $scopeColumn, 'group', 'key'], $updatedColumns);
+        $connection->table(Setting::TABLE)->upsert($rows, ['scope', $scopeColumn, 'organisation_key', 'group', 'key'], $updatedColumns);
+
+        foreach ($values as $value) {
+            $key = $value['key'];
+            $previousRow = $previousRowsByKey[$key] ?? null;
+            // A row that held ciphertext stays masked even if its definition is no longer secret.
+            $isSecret = $value['is_secret'] || $previousRow?->encryption !== null;
+            $this->recorder->record(new SettingChangeData(
+                scope: $scope->scope,
+                scopeId: $scope->id,
+                organisationId: $scope->organisationId,
+                group: $group,
+                key: $key,
+                operation: match (true) {
+                    $previousRow === null => SettingChangeData::CREATED,
+                    $value['value'] === null => SettingChangeData::CLEARED,
+                    default => SettingChangeData::UPDATED,
+                },
+                oldValue: $this->recordedValue($previousRow?->value, $isSecret),
+                newValue: $this->recordedValue($value['value'], $isSecret),
+                isSecret: $isSecret,
+                revision: $revision,
+                actorPublicId: $actorPublicId,
+            ));
+        }
+    }
+
+    /** The stored JSON decoded for the history; a secret's ciphertext never leaves as anything but a mask. */
+    private function recordedValue(#[SensitiveParameter] mixed $storedJson, bool $isSecret): mixed
+    {
+        if (! is_string($storedJson)) {
+            return null;
+        }
+
+        if ($isSecret) {
+            return SettingChangeData::REDACTED;
+        }
+
+        // A corrupt earlier value must not block the write that replaces it.
+        return json_decode($storedJson, true);
+    }
+
+    /**
+     * Only a public UUID leaves the user table, so an internal key cannot become personal data here.
+     *
+     * @throws InvalidArgumentException when the bound resolver returns anything but a UUID or null
+     */
+    private function actorPublicId(): ?string
+    {
+        $publicId = $this->actors->actorPublicId();
+
+        if ($publicId === null) {
+            return null;
+        }
+
+        if (! Str::isUuid($publicId)) {
+            throw new InvalidArgumentException('The settings actor resolver must return a UUID or null.');
+        }
+
+        return strtolower($publicId);
     }
 }

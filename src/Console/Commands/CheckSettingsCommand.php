@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Qiick\Settings\Console\Commands;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
+use PDOException;
+use Qiick\Settings\Config\SettingsConfig;
+use Qiick\Settings\Database\SettingsSchemaService;
+use Qiick\Settings\Database\SettingsWriteLock;
+use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\SecretEnvelope;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+
+/** @internal Checks package configuration and the live schema before deployment. */
+final class CheckSettingsCommand extends Command
+{
+    protected $signature = 'settings:check';
+
+    protected $description = 'Check the settings package for deployment';
+
+    public function handle(SettingsConfig $config, DefinitionRegistry $definitions, SettingsSchemaService $schemaChecks): int
+    {
+        try {
+            $config->shouldLoadMigrations();
+            $config->validateStorageOptions();
+            SecretEnvelope::cipherForWrites();
+            $definitions->definitions();
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        try {
+            $connection = Schema::getConnection();
+            $problems = $schemaChecks->problems($connection->getSchemaBuilder(), $config->scopeIdColumn());
+
+            if ($problems !== []) {
+                foreach ($problems as $problem) {
+                    $this->error(OutputFormatter::escape($problem));
+                }
+
+                $this->error('The live settings schema needs attention. See https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#upgrading-from-a-beta.');
+
+                return self::FAILURE;
+            }
+
+            $hasInvalidLockId = $connection->table(SettingsWriteLock::TABLE)->useWritePdo()
+                ->whereNotBetween('id', [0, SettingsWriteLock::MAX_BUCKET_ID])->exists();
+        } catch (PDOException) {
+            $this->error('Could not inspect the settings table.');
+
+            return self::FAILURE;
+        }
+
+        if ($hasInvalidLockId) {
+            $this->error('The settings write locks table has an ID outside 0 through '.SettingsWriteLock::MAX_BUCKET_ID.'. See https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#write-lock-table.');
+
+            return self::FAILURE;
+        }
+
+        $this->info('Settings configuration and table are ready.');
+
+        return self::SUCCESS;
+    }
+}

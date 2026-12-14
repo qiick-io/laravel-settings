@@ -2,17 +2,14 @@
 
 declare(strict_types=1);
 
-use Qiick\Settings\Config\SettingsConfig;
-
 return [
     'migrations' => [
-        'load' => SettingsConfig::defaultMigrationLoading(),
+        'load' => env('SETTINGS_MIGRATIONS_LOAD', true),
     ],
     'columns' => [
-        'scope_id' => SettingsConfig::DEFAULT_SCOPE_ID_COLUMN,
-        'legacy_scope_id' => null,
+        'scope_id' => 'scope_id',
     ],
     'encryption' => [
-        'strict' => SettingsConfig::defaultStrictEncryption(),
+        'strict' => true,
     ],
 ];

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Date;
  * @property mixed $value
  * @property string|null $encryption
  * @property int $revision
+ * @property string|null $updated_by
  *
  * @internal
  */
@@ -25,14 +26,20 @@ final class Setting extends Model
 {
     public const string TABLE = 'settings';
 
-    public const string LARAVEL_ENCRYPTION = 'laravel-v1';
-
     protected $table = self::TABLE;
 
     /** @return non-empty-array<array-key, string> */
     public function getHidden(): array
     {
-        return [...parent::getHidden(), 'id', 'value', 'metadata'];
+        return [...parent::getHidden(), 'id', 'value', 'metadata', 'updated_by'];
+    }
+
+    /** The shape version of `value`; drivers may return the smallint as a numeric string. */
+    public function storedValueVersion(): int
+    {
+        $version = $this->getRawOriginal('value_version');
+
+        return is_numeric($version) ? (int) $version : 1;
     }
 
     /** Database timestamps are stored without a timezone and always represent UTC. */

@@ -10,6 +10,13 @@
 | S6 | A new request or job sees changes committed by another process. | `SettingsMemoProcessTest` | Covered |
 | S7 | Rollback preserves the last committed memoized value. | `SettingsRequestMemoTest` | Covered |
 | S8 | An outdated revision prevents a lost update. | `SettingsRuntimeTest`, `SettingsWriteRaceTest` | Covered |
-| S9 | Previous keys keep secrets readable during rotation until re-encryption completes. | `SettingsRuntimeTest`, `SettingsReencryptTest`, `SettingsArchiveTest` | Covered |
+| S9 | Previous keys keep secrets readable during rotation until re-encryption completes. | `SettingsRuntimeTest`, `SettingsReencryptTest`, `SettingsArchiveTest`, `SecretEnvelopeTest` | Covered |
 | S10 | Undecryptable secrets fail closed. | `SecretTest`, `SettingsRuntimeTest` | Covered |
-| F1 | Older published config receives defaults and invalid options fail at boot with the key name. | `SettingsCheckTest` | Covered |
+| S11 | Settings with the same scope and key in different organisations have separate values, revisions and memo entries. | `OrganisationSettingsTest` | Covered |
+| S12 | Person export omits the value, metadata and private identity of other owners and never returns settings ciphertext. | `ExporterConformanceTest` | Covered |
+| S13 | The recorder masks both plaintext and ciphertext and records the committed pre-write value inside the transaction. | `SettingsChangeRecorderTest` | Covered |
+| S14 | Import validates the complete archive before writing anything. | `SettingsArchiveTest` | Covered |
+| S15 | Settings update events and history identify a user scope by its lowercase public UUID. | `ScopeRefTest`, `SettingsChangeRecorderTest` | Covered |
+| S16 | New secret writes and deployment checks require an AES-256 cipher. | `SecretEnvelopeTest` | Covered |
+| S17 | V3 secrets authenticate the row identity. Copying ciphertext or relabelling it as v2 fails verification, and readable legacy envelopes can be upgraded in place. | `SecretEnvelopeTest`, `SettingsArchiveTest` | Covered |
+| F1 | Older published config receives defaults and invalid options fail at boot with the key name. | `SettingsCheckTest`, `SettingsStorageConfigTest` | Covered |
