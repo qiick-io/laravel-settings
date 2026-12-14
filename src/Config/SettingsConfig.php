@@ -57,7 +57,10 @@ final readonly class SettingsConfig
 
     public function validateStorageOptions(): void
     {
-        $this->scopeIdColumn();
+        if ($this->scopeIdColumn() !== self::DEFAULT_SCOPE_ID_COLUMN && $this->shouldLoadMigrations()) {
+            throw new InvalidArgumentException('settings.columns.scope_id must be scope_id when settings.migrations.load is true. Set settings.migrations.load to false for a product-managed settings table with a custom column.');
+        }
+
         $this->shouldUseStrictEncryption();
     }
 

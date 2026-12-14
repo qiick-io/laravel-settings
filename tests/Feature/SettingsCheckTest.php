@@ -113,7 +113,7 @@ it('rejects live schema drift after the migration was recorded', function (Closu
     'narrow configured scope identifier' => [
         static function (): void {
             DB::statement("ALTER TABLE settings ADD COLUMN scope_ref VARCHAR(36) NOT NULL DEFAULT ''");
-            config()->set('settings.columns.scope_id', 'scope_ref');
+            config(['settings.columns.scope_id' => 'scope_ref', 'settings.migrations.load' => false]);
         },
         'Column [settings.scope_ref] must hold at least 64 characters',
     ],
@@ -142,7 +142,7 @@ it('accepts a configured scope identifier and the minimum encryption width', fun
 
     try {
         Schema::table('settings', static fn (Blueprint $table) => $table->renameColumn('scope_id', 'scope_ref'));
-        config()->set('settings.columns.scope_id', 'scope_ref');
+        config(['settings.columns.scope_id' => 'scope_ref', 'settings.migrations.load' => false]);
         Schema::table('settings', static fn (Blueprint $table) => $table->dropColumn('encryption'));
         DB::statement('ALTER TABLE settings ADD COLUMN encryption VARCHAR(255) NULL');
 

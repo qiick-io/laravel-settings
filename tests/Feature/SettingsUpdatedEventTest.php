@@ -79,3 +79,26 @@ it('emits no update event for rollback, stale revisions, or an empty write', fun
     $settings->set([], $scope);
     Event::assertNotDispatched(SettingsUpdatedEvent::class);
 });
+
+it('propagates a listener failure after commit and refreshes the memo for every changed group', function (): void {
+    $settings = app(SettingsContract::class);
+    $scope = ScopeRef::organisation('ad823eed-0a8e-41e5-8567-e14e67d81cab');
+    $settings->set(['name' => 'old name', '42' => 'old display'], $scope);
+    expect($settings->string('name', $scope))->toBe('old name')
+        ->and($settings->string('42', $scope))->toBe('old display');
+
+    $deliveries = [];
+    Event::listen(SettingsUpdatedEvent::class, function (SettingsUpdatedEvent $event) use (&$deliveries, $settings): void {
+        $deliveries[] = [$event->group, DB::transactionLevel(), $settings->string('42', $event->scope)];
+
+        throw new RuntimeException('synthetic listener failure');
+    });
+
+    expect(fn () => $settings->set(['name' => 'new name', '42' => 'new display'], $scope))
+        ->toThrow(RuntimeException::class, 'synthetic listener failure')
+        ->and($deliveries)->toBe([['app', 0, 'new display']])
+        ->and($settings->string('name', $scope))->toBe('new name')
+        ->and($settings->string('42', $scope))->toBe('new display')
+        ->and($settings->revision('app', $scope))->toBe(2)
+        ->and($settings->revision('display', $scope))->toBe(2);
+});
