@@ -6,7 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
-- `DeleteOrganisationSettingsAction` deletes all settings for one organisation under the write locks and clears the settings memo on commit.
+- `DeleteOrganisationSettingsAction` deletes all settings for one organisation under the write locks. After commit it clears the settings memo and dispatches `OrganisationSettingsDeletedEvent` with the public organisation UUID and deleted row count for product audit listeners.
 - Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
 - Per-organisation settings: `settings.organisation_id` plus a generated `organisation_key` in the unique key `(scope, scope_id, organisation_key, group, key)`; `ScopeRef::userInOrganisation()`, `ScopeRef::inOrganisation()` and `ScopeRef::of(..., $organisationId)`. The write-lock bucket hashes the organisation too.
 - `Definition::inherits()` (internal): opt-in reads from user in organisation to organisation to instance to default. `forEdit()` stays the scope's own.

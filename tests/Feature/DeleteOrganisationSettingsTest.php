@@ -11,6 +11,7 @@ use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
+use Qiick\Settings\Events\OrganisationSettingsDeletedEvent;
 use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Events\SubjectErasedEvent;
 use Qiick\Settings\ScopeRef;
@@ -40,7 +41,7 @@ it('deletes every scope of only the named organisation under the write lock', fu
         expect($settings->string('name', $scope))->toBe('saved');
     }
 
-    Event::fake([SettingsUpdatedEvent::class, SubjectErasedEvent::class]);
+    Event::fake([OrganisationSettingsDeletedEvent::class, SettingsUpdatedEvent::class, SubjectErasedEvent::class]);
     DB::table('settings_write_locks')->delete();
     $action = app(DeleteOrganisationSettingsAction::class);
 
@@ -55,9 +56,14 @@ it('deletes every scope of only the named organisation under the write lock', fu
         ->and($action->execute($organisation->id))->toBe(0);
     Event::assertNotDispatched(SettingsUpdatedEvent::class);
     Event::assertNotDispatched(SubjectErasedEvent::class);
+    Event::assertDispatchedTimes(OrganisationSettingsDeletedEvent::class, 2);
+    Event::assertDispatched(OrganisationSettingsDeletedEvent::class, fn (OrganisationSettingsDeletedEvent $event): bool => get_object_vars($event) === [
+        'organisationId' => $organisation->id, 'deletedRows' => 3,
+    ]);
+    Event::assertDispatched(OrganisationSettingsDeletedEvent::class, fn (OrganisationSettingsDeletedEvent $event): bool => $event->deletedRows === 0);
 });
 
-it('defers memo invalidation to the outer commit and preserves settings on rollback', function (): void {
+it('defers memo invalidation and the audit event to the outer commit and discards both on rollback', function (): void {
     $organisation = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'saved'], $organisation);
@@ -65,22 +71,30 @@ it('defers memo invalidation to the outer commit and preserves settings on rollb
 
     $memo = app(SettingsGroupMemo::class);
     $action = app(DeleteOrganisationSettingsAction::class);
+    $deliveries = [];
+    Event::listen(OrganisationSettingsDeletedEvent::class, function (OrganisationSettingsDeletedEvent $event) use (&$deliveries, $memo, $settings, $organisation): void {
+        $deliveries[] = [get_object_vars($event), DB::transactionLevel(), $memo->countScope('organisation', $organisation->id), $settings->string('name', $organisation)];
+    });
     DB::beginTransaction();
 
     try {
         expect($action->execute($organisation->id))->toBe(1)
             ->and($settings->string('name', $organisation))->toBeNull()
-            ->and($memo->countScope('organisation', $organisation->id))->toBe(1);
+            ->and($memo->countScope('organisation', $organisation->id))->toBe(1)
+            ->and($deliveries)->toBe([]);
     } finally {
         DB::rollBack();
     }
 
     expect($settings->string('name', $organisation))->toBe('saved')
-        ->and($memo->countScope('organisation', $organisation->id))->toBe(1);
+        ->and($memo->countScope('organisation', $organisation->id))->toBe(1)
+        ->and($deliveries)->toBe([]);
 
-    DB::transaction(fn (): int => $action->execute($organisation->id));
+    DB::transaction(function () use ($action, $organisation, &$deliveries): void {
+        expect($action->execute($organisation->id))->toBe(1)->and($deliveries)->toBe([]);
+    });
 
-    expect($memo->countScope('organisation', $organisation->id))->toBe(0)
+    expect($deliveries)->toBe([[['organisationId' => $organisation->id, 'deletedRows' => 1], 0, 0, null]])
         ->and($settings->string('name', $organisation))->toBeNull();
 });
 

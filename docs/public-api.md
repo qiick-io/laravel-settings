@@ -9,6 +9,7 @@ Laravel discovers the package's provider through Composer.
 - `Qiick\Settings\Erasure\ErasureReport` (class)
 - `Qiick\Settings\Erasure\SettingsEraser` (class)
 - `Qiick\Settings\Export\SettingsExporter` (class)
+- `Qiick\Settings\Events\OrganisationSettingsDeletedEvent` (class)
 - `Qiick\Settings\Events\SettingsUpdatedEvent` (class)
 - `Qiick\Settings\Events\SubjectErasedEvent` (class)
 - `Qiick\Settings\ScopeRef` (class)
@@ -116,7 +117,7 @@ When permanently deleting an organisation, resolve `DeleteOrganisationSettingsAc
 $deletedRows = app(\Qiick\Settings\Actions\DeleteOrganisationSettingsAction::class)->execute($organisationPublicId);
 ```
 
-The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks, deletes settings in the organisation scope and its user and custom scopes, and clears the request or job memo after the outer commit. The action dispatches no events. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
+The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
 
 ## Configuration
 

@@ -29,6 +29,7 @@ esac
 # reach of the mutator fails instead of passing with no mutant at all.
 # src/Testing/ is excluded above: test fakes for products (fleet convention F14).
 no_mutant_files=(
+  src/Events/OrganisationSettingsDeletedEvent.php # readonly event payload
   src/Events/SettingsUpdatedEvent.php # readonly event payload
   src/Events/SubjectErasedEvent.php # readonly event payload
   src/Contracts/SettingsActorResolverContract.php # interface
