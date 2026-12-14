@@ -6,6 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
+- `DeleteOrganisationSettingsAction` deletes all settings for one organisation under the write locks and clears the settings memo on commit.
 - Root `llms.txt` and a README "what / who / not for" section so agents, GitHub and Packagist share one description.
 - Per-organisation settings: `settings.organisation_id` plus a generated `organisation_key` in the unique key `(scope, scope_id, organisation_key, group, key)`; `ScopeRef::userInOrganisation()`, `ScopeRef::inOrganisation()` and `ScopeRef::of(..., $organisationId)`. The write-lock bucket hashes the organisation too.
 - `Definition::inherits()` (internal): opt-in reads from user in organisation to organisation to instance to default. `forEdit()` stays the scope's own.
@@ -56,6 +57,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Fixed
 
+- Reject a custom `settings.columns.scope_id` at boot when package migrations are enabled and explain how to configure a product-managed table.
 - Reject a configured scope ID column that collides with organisation or value-version columns and reject edit fields that collide with secret presence flags.
 - Read the value replaced by a write from the current locked row, including when a MySQL or MariaDB caller opened an earlier repeatable-read snapshot.
 - Settings writes recreate missing lock buckets after a schema dump or table truncation. Schema check failures link to the upgrade guide.

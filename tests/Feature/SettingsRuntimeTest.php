@@ -96,6 +96,19 @@ it('preserves JSON list order and exposes the engine’s object key order', func
     expect($settings->array('modules'))->toBe($orderedModules);
 });
 
+it('creates a revision-one tombstone when forgetting a key that has never been written', function (): void {
+    $settings = app(SettingsContract::class);
+    expect($settings->revision('app'))->toBe(0);
+
+    $settings->forget('name');
+    $row = DB::table('settings')->where('key', 'name')->sole();
+
+    expect($row->value)->toBeNull()
+        ->and($row->revision)->toBe(1)
+        ->and($settings->revision('app'))->toBe(1)
+        ->and($settings->string('name'))->toBe('default name');
+});
+
 it('recreates only the needed write lock after a restore or table truncation', function (): void {
     DB::table('settings_write_locks')->delete();
     $this->artisan('settings:check')->assertSuccessful();

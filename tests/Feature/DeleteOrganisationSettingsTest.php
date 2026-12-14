@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
+use Qiick\Settings\Actions\DeleteOrganisationSettingsAction;
+use Qiick\Settings\Cache\SettingsGroupMemo;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Definition;
+use Qiick\Settings\Events\SettingsUpdatedEvent;
+use Qiick\Settings\Events\SubjectErasedEvent;
+use Qiick\Settings\ScopeRef;
+use Qiick\Settings\ScopeRegistry;
+use Qiick\Settings\Testing\ArraySettingsSchema;
+
+uses(DatabaseMigrations::class);
+
+beforeEach(function (): void {
+    app(ScopeRegistry::class)->register('project');
+    app()->instance('organisation-deletion-schema', new ArraySettingsSchema([
+        Definition::string('name')->scopes('instance', 'organisation', 'user', 'project'),
+    ]));
+    app()->tag('organisation-deletion-schema', SettingsSchemaContract::class);
+});
+
+it('deletes every scope of only the named organisation under the write lock', function (): void {
+    $organisation = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    $other = ScopeRef::organisation('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff');
+    $user = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b');
+    $userInOrganisation = $user->inOrganisation($organisation->id);
+    $project = ScopeRef::of('project', 'project-public-id', $organisation->id);
+    $settings = app(SettingsContract::class);
+
+    foreach ([$organisation, $other, $user, $userInOrganisation, $project, ScopeRef::instance()] as $scope) {
+        $settings->set(['name' => 'saved'], $scope);
+        expect($settings->string('name', $scope))->toBe('saved');
+    }
+
+    Event::fake([SettingsUpdatedEvent::class, SubjectErasedEvent::class]);
+    DB::table('settings_write_locks')->delete();
+    $action = app(DeleteOrganisationSettingsAction::class);
+
+    expect($action->execute(strtoupper($organisation->id)))->toBe(3)
+        ->and(DB::table('settings_write_locks')->orderBy('id')->pluck('id')->all())->toBe(range(0, 63))
+        ->and($settings->string('name', $organisation))->toBeNull()
+        ->and($settings->string('name', $userInOrganisation))->toBeNull()
+        ->and($settings->string('name', $project))->toBeNull()
+        ->and($settings->string('name', $other))->toBe('saved')
+        ->and($settings->string('name', $user))->toBe('saved')
+        ->and($settings->string('name'))->toBe('saved')
+        ->and($action->execute($organisation->id))->toBe(0);
+    Event::assertNotDispatched(SettingsUpdatedEvent::class);
+    Event::assertNotDispatched(SubjectErasedEvent::class);
+});
+
+it('defers memo invalidation to the outer commit and preserves settings on rollback', function (): void {
+    $organisation = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'saved'], $organisation);
+    expect($settings->string('name', $organisation))->toBe('saved');
+
+    $memo = app(SettingsGroupMemo::class);
+    $action = app(DeleteOrganisationSettingsAction::class);
+    DB::beginTransaction();
+
+    try {
+        expect($action->execute($organisation->id))->toBe(1)
+            ->and($settings->string('name', $organisation))->toBeNull()
+            ->and($memo->countScope('organisation', $organisation->id))->toBe(1);
+    } finally {
+        DB::rollBack();
+    }
+
+    expect($settings->string('name', $organisation))->toBe('saved')
+        ->and($memo->countScope('organisation', $organisation->id))->toBe(1);
+
+    DB::transaction(fn (): int => $action->execute($organisation->id));
+
+    expect($memo->countScope('organisation', $organisation->id))->toBe(0)
+        ->and($settings->string('name', $organisation))->toBeNull();
+});
+
+it('rejects invalid IDs and reports database failures without exposing the query', function (): void {
+    $action = app(DeleteOrganisationSettingsAction::class);
+    expect(fn () => $action->execute('synthetic invalid identifier'))->toThrow(InvalidArgumentException::class, 'requires a UUID');
+
+    Schema::rename('settings', 'unavailable_settings');
+
+    try {
+        expect(fn () => $action->execute('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'))
+            ->toThrow(function (RuntimeException $exception): void {
+                expect($exception->getMessage())->toBe('Could not delete organisation settings.')
+                    ->and($exception->getPrevious())->toBeNull();
+            });
+    } finally {
+        Schema::rename('unavailable_settings', 'settings');
+    }
+});

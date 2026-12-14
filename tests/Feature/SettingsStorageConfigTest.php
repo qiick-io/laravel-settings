@@ -32,8 +32,17 @@ it('supports an alternative scope column and explicitly disabled strict encrypti
         ->and($settingsConfig->shouldUseStrictEncryption())->toBeFalse();
 });
 
+it('rejects a custom scope column at boot while package migrations are enabled', function (): void {
+    config(['settings.columns.scope_id' => 'scope_ref']);
+    $diagnostic = 'settings.columns.scope_id must be scope_id when settings.migrations.load is true. Set settings.migrations.load to false for a product-managed settings table with a custom column.';
+
+    expect(fn () => $this->app->call([new SettingsServiceProvider($this->app), 'boot']))
+        ->toThrow(InvalidArgumentException::class, $diagnostic);
+    $this->artisan('settings:check')->expectsOutput($diagnostic)->assertFailed();
+});
+
 it('fails boot when a present storage option is invalid', function (string $option, mixed $value): void {
-    config([$option => $value]);
+    config(['settings.migrations.load' => false, $option => $value]);
 
     expect(fn () => $this->app->call([new SettingsServiceProvider($this->app), 'boot']))
         ->toThrow(InvalidArgumentException::class, $option);
@@ -58,10 +67,10 @@ it('accepts a scope column at the longest indexable name length', function (): v
 });
 
 it('keeps scope column aliases separate from the other settings columns', function (string $column): void {
-    config(['settings.columns.scope_id' => strtoupper($column)]);
+    config(['settings.migrations.load' => false, 'settings.columns.scope_id' => strtoupper($column)]);
 
     expect(fn () => $this->app->make(SettingsConfig::class)->validateStorageOptions())
-        ->toThrow(InvalidArgumentException::class, 'settings.columns.scope_id');
+        ->toThrow(InvalidArgumentException::class, 'settings.columns.scope_id must differ from the other settings columns.');
 })->with([
     'id', 'scope', 'organisation_id', 'organisation_key', 'group', 'key', 'value', 'encryption',
     'value_version', 'revision', 'metadata', 'updated_by', 'created_at', 'updated_at',

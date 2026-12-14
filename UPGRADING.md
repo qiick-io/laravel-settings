@@ -23,9 +23,10 @@ on a beta.
    database. Stop on any missing or ambiguous match. Validate the archive with
    `php artisan settings:import settings.json --dry-run` and restore it with
    `php artisan settings:import settings.json`.
-3. Before serving traffic, run `php artisan settings:check` and
-   `php artisan settings:verify` to check the live schema, cipher configuration
-   and restored values.
+3. Before serving traffic, run `php artisan settings:check` to check the live
+   schema and cipher configuration. Run `php artisan settings:reencrypt` to
+   upgrade any restored legacy secrets, then `php artisan settings:verify` to
+   verify the stored values.
 
 New writes require AES-256-CBC or AES-256-GCM. If the beta used AES-128, the
 disposable reset can reseed those secrets under AES-256. To retain them, use
