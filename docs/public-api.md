@@ -4,10 +4,12 @@
 
 Laravel discovers the package's provider through Composer.
 
+- `Qiick\Settings\Actions\DeleteOrganisationSettingsAction` (class)
 - `Qiick\Settings\Definition` (class)
 - `Qiick\Settings\Erasure\ErasureReport` (class)
 - `Qiick\Settings\Erasure\SettingsEraser` (class)
 - `Qiick\Settings\Export\SettingsExporter` (class)
+- `Qiick\Settings\Events\OrganisationSettingsDeletedEvent` (class)
 - `Qiick\Settings\Events\SettingsUpdatedEvent` (class)
 - `Qiick\Settings\Events\SubjectErasedEvent` (class)
 - `Qiick\Settings\ScopeRef` (class)
@@ -39,11 +41,15 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 `SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
+A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
+
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
 Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own binding after both packages. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
 
 `set()` and `forget()` dispatch one `SettingsUpdatedEvent` per changed group after the outer transaction commits. The event carries the scope reference, group and written key names. User scope IDs and organisation IDs are lowercase public UUIDs. An instance-like scope carries an empty ID, and custom scope IDs come from the product. Use non-sensitive public identifiers for custom scopes. Listeners read settings through the typed API if they need the new values.
+
+A synchronous listener exception propagates from `set()`, `forget()` or the outer commit after the settings and their revisions are committed. The memo is invalidated for every changed group before dispatch, and a listener exception stops dispatch of any remaining group events in that write.
 
 `SettingsActorResolverContract::actorPublicId()` names who is writing: a public UUID, or null for console, queue and system writes. `set()` and `forget()` store it lowercased in `settings.updated_by` and reject any other value with `InvalidArgumentException`. The default reads the UUID `public_id` of the user on the default guard and records null without one. A product whose writes also come from API keys, MCP clients or other guards binds its own implementation in the container. `updated_by` holds only the actor UUID. The product’s audit integration records the actor type when it needs to distinguish users, API keys and MCP clients.
 
@@ -105,13 +111,13 @@ Both stores are `observed`: the package cannot tell whether an application or th
 
 ### Organisation deletion
 
-`forget()` clears a value and retains the row and its revision. When a product permanently removes an organisation, delete its settings in the product’s organisation deletion transaction using its lowercase UUID as a bound parameter:
+When permanently deleting an organisation, resolve `DeleteOrganisationSettingsAction` from Laravel's container and call it in the product's deletion transaction on the settings connection.
 
-```sql
-DELETE FROM settings WHERE organisation_id = ?
+```php
+$deletedRows = app(\Qiick\Settings\Actions\DeleteOrganisationSettingsAction::class)->execute($organisationPublicId);
 ```
 
-This includes the organisation scope and any user or custom scopes within it. Keep settings writes for the organisation quiescent during deletion and prevent them after it. After commit, discard any scoped settings instances that could have memoized that organisation.
+The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
 
 ## Configuration
 
@@ -120,7 +126,7 @@ Publish `config/settings.php` with the `settings-config` tag.
 - `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`.
 
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
-- `settings.columns.scope_id` names the canonical string scope identifier column. Defaults to `scope_id`.
+- `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage both settings tables.
 - `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
 
 ## Commands

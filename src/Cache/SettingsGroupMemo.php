@@ -55,6 +55,12 @@ final class SettingsGroupMemo
         unset($this->groups[$this->identity($scope->scope, $scope->id)][$this->groupKey($scope, $group)]);
     }
 
+    /** Organisation deletion spans every scope, so clear the short-lived memo in one pass. */
+    public function flush(): void
+    {
+        $this->groups = [];
+    }
+
     public function countScope(string $scope, #[SensitiveParameter] string $id): int
     {
         return count(array_filter(

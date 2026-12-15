@@ -123,6 +123,8 @@ The JSON export contains ciphertext bound to the current `APP_KEY`; export refus
 
 **Trust boundaries.** Values written through `SettingsContract::set()` come from product code, often from an admin form: the package treats the key, scope and value as untrusted and validates them against the declared schema. The product decides who may edit which scope (its Policies). The application's `APP_KEY` and database credentials are trusted.
 
+Captured v2 ciphertext remains reusable in another settings row while its original key is configured. Re-encrypt the affected secrets under a new `APP_KEY` and retire the original key from `APP_PREVIOUS_KEYS` to close that window.
+
 | Threat | Control | Checklist |
 | --- | --- | --- |
 | Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, organisation key, group, key) with case-sensitive identity on every engine | S1 |
