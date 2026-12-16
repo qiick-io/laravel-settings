@@ -14,7 +14,7 @@ Applications use their chosen coding agent. An agent working on settings needs t
 
 ## Decision
 
-Include a concise guideline and a skill for adding a typed setting in the package's Composer distribution. Laravel Boost discovers both when an adopter runs `php artisan boost:install`. The adopter selects the package and the corresponding features in the installer.
+Include a concise guideline and a skill for adding a typed setting in the package's Composer distribution. Laravel Boost discovers both when an adopter runs `php artisan boost:install` and selects the package.
 
 ## Alternatives considered
 
