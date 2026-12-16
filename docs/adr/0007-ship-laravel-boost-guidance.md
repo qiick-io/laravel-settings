@@ -27,4 +27,5 @@ Maintain the guidance alongside the README and public API docs. Application setu
 
 ## Links
 
+- [Laravel Settings pilot pull request](https://github.com/qiick-io/laravel-settings/pull/78)
 - [Laravel Boost package guidelines and skills](https://laravel.com/docs/13.x/boost#third-party-package-ai-guidelines)
