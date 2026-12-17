@@ -233,6 +233,22 @@ it('X13: keeps stored numbers beyond PHP\'s integer and float range as they are 
     'Only SQLite stores these numbers verbatim in a JSON column.',
 );
 
+it('X14: withholds stored text that is not valid JSON, so the export still serialises', function (string $stored): void {
+    seedExporterSettings();
+    DB::table('settings')->where('key', 'profile')->update(['value' => $stored, 'metadata' => $stored]);
+
+    $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
+    $profile = collect($export['settings']['rows'])->firstWhere('key', 'profile');
+
+    expect($profile['value'])->toBeNull()
+        ->and($profile['metadata'])->toBeNull()
+        ->and($profile['is_secret'])->toBeFalse()
+        ->and(json_encode($export))->toBeString();
+})->with(['malformed JSON' => ['{"person":'], 'invalid UTF-8 in a JSON string' => ["\"\xB1\x31\""]])->skip(
+    fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
+    'Only SQLite accepts invalid JSON in a JSON column.',
+);
+
 it('X6: narrows to one organisation and refuses invalid identifiers', function (): void {
     seedExporterSettings();
     $organisation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';

@@ -195,11 +195,13 @@ final readonly class SettingsExporter
     /**
      * Pass the stored document through as the database returns it. Decoding and
      * re-encoding would round integers beyond PHP's range and fail on numbers beyond
-     * a float's, so spacing and key order stay the database engine's.
+     * a float's, so spacing and key order stay the database engine's. Text that is not
+     * valid JSON (SQLite does not check the column) is withheld as null: invalid UTF-8
+     * would make the whole export fail to serialise.
      */
     private function jsonText(#[SensitiveParameter] mixed $value): ?string
     {
-        return is_string($value) ? $value : null;
+        return is_string($value) && json_validate($value) ? $value : null;
     }
 
     /** Interpret stored wall-clock times as UTC and emit whole-second RFC 3339. */
