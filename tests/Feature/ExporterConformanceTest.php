@@ -108,8 +108,8 @@ it('X2: exports the person\'s own rows with a public scope ID and no internal ID
         ->and($profile['scope_id'])->toBe(exporterPublicId())
         ->and($profile['group'])->toBe('app')
         ->and($profile['is_secret'])->toBeFalse()
-        ->and($profile['value'])->toBe('{"person":["Ada"]}')
-        ->and($profile['metadata'])->toBe('{"person":"'.exporterPublicId().'"}')
+        ->and(json_decode($profile['value'], true))->toBe(['person' => ['Ada']])
+        ->and(json_decode($profile['metadata'], true))->toBe(['person' => exporterPublicId()])
         ->and($profile['revision'])->toBe(1)
         ->and($profile['created_at'])->toBe('2026-11-30T09:00:00Z')
         ->and($profile['updated_at'])->toBe('2026-11-30T09:30:00Z')
@@ -189,7 +189,7 @@ it('X4: lists the memo store empty without reading it and changes nothing', func
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
 
-it('X5: emits only scalar or null cells, with values and metadata as lossless JSON text', function (): void {
+it('X5: emits only scalar or null cells, with values and metadata as JSON text', function (): void {
     seedExporterSettings();
     $scope = ScopeRef::of('user', exporterPublicId());
     app(SettingsContract::class)->set(['alpha' => ['Zoë/first', 1.0], 'zulu' => null], $scope);
@@ -207,8 +207,9 @@ it('X5: emits only scalar or null cells, with values and metadata as lossless JS
 
     expect($rows)->toHaveCount(5)
         ->and($cells->every(static fn (mixed $cell): bool => $cell === null || is_scalar($cell)))->toBeTrue()
-        ->and($rows['alpha']['value'])->toBe('["Zoë/first",1.0]')
-        ->and($rows['alpha']['metadata'])->toBe('{"emptyObject":{}}')
+        // Spacing is the database engine's, so compare the decoded documents.
+        ->and(json_decode($rows['alpha']['value']))->toBe(['Zoë/first', 1.0])
+        ->and(json_decode($rows['alpha']['metadata'])->emptyObject)->toBeInstanceOf(stdClass::class)
         // A null setting is stored as SQL NULL; `is_secret` tells it apart from a withheld secret.
         ->and($rows['zulu']['value'])->toBeNull()
         ->and($rows['zulu']['is_secret'])->toBeFalse()
@@ -216,6 +217,21 @@ it('X5: emits only scalar or null cells, with values and metadata as lossless JS
         ->and($rows['token']['value'])->toBeNull()
         ->and($rows['token']['is_secret'])->toBeTrue();
 });
+
+it('X13: keeps stored numbers beyond PHP\'s integer and float range as they are stored', function (string $number): void {
+    seedExporterSettings();
+    DB::table('settings')->where('key', 'profile')->update(['value' => '{"count":'.$number.'}', 'metadata' => $number]);
+
+    $profile = collect(app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId())['settings']['rows'])
+        ->firstWhere('key', 'profile');
+
+    expect($profile['value'])->toBe('{"count":'.$number.'}')
+        ->and($profile['metadata'])->toBe($number);
+})->with(['integer above PHP_INT_MAX' => ['9223372036854775809'], 'number above the float range' => ['1e400']])->skip(
+    // MySQL stores such numbers as doubles or refuses them; SQLite keeps the text.
+    fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
+    'Only SQLite stores these numbers verbatim in a JSON column.',
+);
 
 it('X6: narrows to one organisation and refuses invalid identifiers', function (): void {
     seedExporterSettings();
@@ -226,7 +242,7 @@ it('X6: narrows to one organisation and refuses invalid identifiers', function (
     $allRows = $exporter->export(exporterUserId(), exporterPublicId())['settings']['rows'];
 
     expect(array_column($organisationRows, 'organisation_id'))->toBe([$organisation])
-        ->and($organisationRows[0]['value'])->toBe('{"person":["Ada at work"]}')
+        ->and(json_decode($organisationRows[0]['value'], true))->toBe(['person' => ['Ada at work']])
         ->and(count($allRows))->toBe(count($organisationRows) + 2)
         ->and(fn () => $exporter->export(exporterUserId(), exporterPublicId(), organisationId: 'not-a-uuid'))
         ->toThrow(InvalidArgumentException::class)
@@ -315,7 +331,7 @@ it('X12: omits product metadata from a marked secret row, so a digest cannot lea
     $profile = collect($export['settings']['rows'])->firstWhere('key', 'profile');
 
     expect(json_encode($export, JSON_THROW_ON_ERROR))->not->toContain('synthetic-digest')
-        ->and($profile['metadata'])->toBe('{"person":"'.exporterPublicId().'"}');
+        ->and(json_decode($profile['metadata'], true))->toBe(['person' => exporterPublicId()]);
 });
 
 it('X9: accepts other validated public IDs without exporting another person\'s scope', function (): void {

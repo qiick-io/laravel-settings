@@ -18,7 +18,12 @@ Please do not open a public issue. Use GitHub private vulnerability reporting on
 
 A fix ships free of charge as a separate security release: a patch on every supported line, never bundled with new features, with a `Security` entry in the CHANGELOG. Every fix is published in a GitHub security advisory with a CVE ID, requested from GitHub before the advisory is published, so the GitHub Advisory Database, Dependabot and `composer audit` tell operators. Watch this repository's releases and security advisories to hear of a fix the day it ships. A finding that spans several qiick repositories is coordinated in each one's advisory; the CVE counting rules decide the IDs (one per vulnerability, so a flaw in a shared package keeps one CVE that lists every affected package).
 
-Every release attaches a CycloneDX SBOM and a source archive with build provenance, verifiable with `gh attestation verify --signer-workflow qiick-io/app-ui/.github/workflows/release-sbom.yml`.
+Every release attaches a CycloneDX SBOM and a source archive with build provenance, verifiable with:
+
+```bash
+gh attestation verify laravel-settings-vX.Y.Z.tar.gz --repo qiick-io/laravel-settings \
+    --signer-workflow qiick-io/app-ui/.github/workflows/release-sbom.yml --source-ref refs/tags/vX.Y.Z
+```
 
 ## Critical issues
 

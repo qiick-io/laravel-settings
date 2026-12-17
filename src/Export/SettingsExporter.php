@@ -193,14 +193,13 @@ final readonly class SettingsExporter
     }
 
     /**
-     * Re-encode the stored document so the text is the same on every database engine
-     * (MySQL reformats JSON columns), with empty objects kept as objects.
+     * Pass the stored document through as the database returns it. Decoding and
+     * re-encoding would round integers beyond PHP's range and fail on numbers beyond
+     * a float's, so spacing and key order stay the database engine's.
      */
     private function jsonText(#[SensitiveParameter] mixed $value): ?string
     {
-        return is_string($value)
-            ? json_encode(json_decode($value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION)
-            : null;
+        return is_string($value) ? $value : null;
     }
 
     /** Interpret stored wall-clock times as UTC and emit whole-second RFC 3339. */
