@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-17
+
 ### Added
 
 - `DeleteOrganisationSettingsAction` deletes all settings for one organisation under the write locks. After commit it clears the settings memo and dispatches `OrganisationSettingsDeletedEvent` with the public organisation UUID and deleted row count for product audit listeners.
@@ -21,6 +23,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Upgrade notes
 
+- **From `1.0.0-rc.2`: `SettingsExporter` rows changed shape.** Every cell is a scalar or null. `value` and `metadata` are JSON text (decode with `json_decode()`), and an own secret is `"value": null` with `"is_secret": true`. Update any code that reads the GDPR export. No config or schema change. See [UPGRADING.md](UPGRADING.md#100-rc2-to-100-rc3).
 - Public class names, namespaces and command class names changed before 1.0. Update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-for-10).
 - Recreate the settings tables in a disposable beta database to apply the updated create migration. It widens `scope_id` to 64 characters and `encryption` to 255, adds the nullable `updated_by` column, and uses NO PAD binary collations and UTC `dateTime` columns. Before restoring a beta archive, map user-scope IDs to the owners' lowercase public UUIDs. See [Upgrading from a beta](UPGRADING.md#upgrading-from-a-beta).
 - Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
@@ -112,6 +115,7 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v0.1.0-beta.2...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...develop
+[1.0.0-rc.3]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [0.1.0-beta.2]: https://github.com/qiick-io/laravel-settings/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/qiick-io/laravel-settings/compare/830363d05e59b6f113ea639bb4df1e5d9119461e...v0.1.0-beta.1
