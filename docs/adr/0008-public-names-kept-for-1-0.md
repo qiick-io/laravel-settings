@@ -37,7 +37,7 @@ Classes marked `@internal` (`SettingsReader`, `SettingsWriter`, `DatabaseSetting
 
 ## Consequences
 
-The architecture test keeps checking the suffixed sub-namespaces. Root-namespace public classes are reviewed by hand against this list, and a new public class follows the role table or is added here with its reason.
+The architecture test keeps checking the suffixed sub-namespaces. `tests/Arch/UnsuffixedPublicClassesTest.php` fails on any public (`@api`) class without a role suffix that this table does not list, and on any listed class that is gone. A new public class follows the role table or is added here and in that test with its reason.
 
 ## Links
 
