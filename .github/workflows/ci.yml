@@ -120,7 +120,7 @@ jobs:
         database: ${{ fromJSON(needs.package-matrix.outputs.databases) }}
     services:
       database:
-        image: ${{ needs.package-matrix.outputs.run-databases == 'true' && matrix.database.image || '' }}
+        image: ${{ needs.package-matrix.outputs.run-databases == 'true' && matrix.database.image && (contains(matrix.database.image, '/') && matrix.database.image || format('mirror.gcr.io/library/{0}', matrix.database.image)) || '' }}
         env: ${{ matrix.database.environment }}
         ports:
           - ${{ matrix.database.port }}:${{ matrix.database.port }}
