@@ -4,6 +4,17 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.2 to 1.0.0-rc.3
+
+Run `composer update qiick/laravel-settings`. There is no config, schema or migration change.
+
+**Export row shape.** `SettingsExporter::export()` rows now hold only scalar or null cells (the fleet export contract, which freezes at 1.0):
+
+- `value` and `metadata` are JSON text, not decoded objects and lists. Pass them to `json_decode()` where the product needs the structure. Text that is not valid JSON is exported as `null`.
+- An own secret is `"value": null` with `"is_secret": true`, not the nested `{"value": null, "secret": true}`. Own-scope rows always carry `is_secret`.
+
+Update the product's export orchestrator, its tests and any consumer of the export file. The store names and the `basis` value are unchanged.
+
 ## Upgrading from a beta
 
 Published betas used disposable databases. Laravel records migration file
