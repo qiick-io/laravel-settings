@@ -21,5 +21,7 @@ for qiick Laravel products.
 ## Explanation
 
 - [Design decisions](decisions/) — dated decisions about scope and the 1.0 gaps.
+- [Architecture decision records](adr/) — package decisions, including the
+  public names and export row shape frozen at 1.0.
 - [Standards traceability](standards-traceability.md) — how the package meets
   the fleet standards.

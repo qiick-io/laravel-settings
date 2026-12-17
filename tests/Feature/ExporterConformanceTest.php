@@ -107,10 +107,9 @@ it('X2: exports the person\'s own rows with a public scope ID and no internal ID
         ->and($profile['scope'])->toBe('user')
         ->and($profile['scope_id'])->toBe(exporterPublicId())
         ->and($profile['group'])->toBe('app')
-        ->and($profile)->not->toHaveKey('secret')
-        ->and($profile['value'])->toBeInstanceOf(stdClass::class)
-        ->and($profile['value']->person)->toBe(['Ada'])
-        ->and($profile['metadata']->person)->toBe(exporterPublicId())
+        ->and($profile['is_secret'])->toBeFalse()
+        ->and($profile['value'])->toBe('{"person":["Ada"]}')
+        ->and($profile['metadata'])->toBe('{"person":"'.exporterPublicId().'"}')
         ->and($profile['revision'])->toBe(1)
         ->and($profile['created_at'])->toBe('2026-11-30T09:00:00Z')
         ->and($profile['updated_at'])->toBe('2026-11-30T09:30:00Z')
@@ -190,25 +189,32 @@ it('X4: lists the memo store empty without reading it and changes nothing', func
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
 
-it('X5: preserves JSON objects, lists, scalars and nulls on the wire', function (): void {
+it('X5: emits only scalar or null cells, with values and metadata as lossless JSON text', function (): void {
     seedExporterSettings();
     $scope = ScopeRef::of('user', exporterPublicId());
-    app(SettingsContract::class)->set(['alpha' => ['first', 'second'], 'zulu' => null], $scope);
-    DB::table('settings')->where('key', 'alpha')->update(['metadata' => '{"emptyObject":{},"emptyList":[]}']);
-    DB::table('settings')->where('key', 'zulu')->update(['metadata' => 'false']);
+    app(SettingsContract::class)->set(['alpha' => ['Zoë/first', 1.0], 'zulu' => null], $scope);
+    DB::table('settings')->where('key', 'alpha')->update(['metadata' => '{"emptyObject":{}}']);
+    DB::table('settings')->where('key', 'zulu')->update(['metadata' => '[]']);
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'key' => 'authored_by_subject',
+        'value' => '"subject"', 'revision' => 1, 'updated_by' => exporterPublicId(),
+        'created_at' => '2026-11-30 00:00:00', 'updated_at' => '2026-11-30 00:00:00',
+    ]);
 
     $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
-    $json = json_encode($export, JSON_THROW_ON_ERROR);
+    $rows = collect($export['settings']['rows'])->keyBy('key');
+    $cells = collect($export['settings']['rows'])->flatten(1);
 
-    $rows = collect(json_decode($json, flags: JSON_THROW_ON_ERROR)->settings->rows)->keyBy('key');
-
-    expect($rows['profile']->value)->toBeInstanceOf(stdClass::class)
-        ->and($rows['alpha']->value)->toBe(['first', 'second'])
-        ->and($rows['alpha']->metadata->emptyObject)->toBeInstanceOf(stdClass::class)
-        ->and($rows['alpha']->metadata->emptyList)->toBe([])
-        ->and($rows['zulu']->value)->toBeNull()
-        ->and($rows['zulu']->metadata)->toBeFalse()
-        ->and((array) $rows['token']->value)->toBe(['value' => null, 'secret' => true]);
+    expect($rows)->toHaveCount(5)
+        ->and($cells->every(static fn (mixed $cell): bool => $cell === null || is_scalar($cell)))->toBeTrue()
+        ->and($rows['alpha']['value'])->toBe('["Zoë/first",1.0]')
+        ->and($rows['alpha']['metadata'])->toBe('{"emptyObject":{}}')
+        // A null setting is stored as SQL NULL; `is_secret` tells it apart from a withheld secret.
+        ->and($rows['zulu']['value'])->toBeNull()
+        ->and($rows['zulu']['is_secret'])->toBeFalse()
+        ->and($rows['zulu']['metadata'])->toBe('[]')
+        ->and($rows['token']['value'])->toBeNull()
+        ->and($rows['token']['is_secret'])->toBeTrue();
 });
 
 it('X6: narrows to one organisation and refuses invalid identifiers', function (): void {
@@ -220,7 +226,7 @@ it('X6: narrows to one organisation and refuses invalid identifiers', function (
     $allRows = $exporter->export(exporterUserId(), exporterPublicId())['settings']['rows'];
 
     expect(array_column($organisationRows, 'organisation_id'))->toBe([$organisation])
-        ->and($organisationRows[0]['value']->person)->toBe(['Ada at work'])
+        ->and($organisationRows[0]['value'])->toBe('{"person":["Ada at work"]}')
         ->and(count($allRows))->toBe(count($organisationRows) + 2)
         ->and(fn () => $exporter->export(exporterUserId(), exporterPublicId(), organisationId: 'not-a-uuid'))
         ->toThrow(InvalidArgumentException::class)
@@ -271,11 +277,12 @@ it('X8: discloses own secrets without ciphertext and never emits another person\
     $otherAuthor = collect($rows)->firstWhere('key', 'other_author');
 
     expect(array_column($rows, 'key'))->toBe(['aaa_secret', 'other_author', 'profile', 'token'])
-        ->and($token)->not->toHaveKey('secret')
-        ->and($token['value'])->toBe(['value' => null, 'secret' => true])
+        ->and($token['value'])->toBeNull()
+        ->and($token['is_secret'])->toBeTrue()
         ->and($token['metadata'])->toBeNull()
         ->and($token)->not->toHaveKey('encryption')
-        ->and($otherAuthor['value'])->toBe('third-party')
+        ->and($otherAuthor['value'])->toBe('"third-party"')
+        ->and($otherAuthor['is_secret'])->toBeFalse()
         ->and($otherAuthor['updated_by'])->toBeNull()
         ->and($otherAuthor['scope_id'])->toBe(exporterPublicId());
 });
@@ -293,7 +300,8 @@ it('X11: exports a declared secret stored without its marker as a secret, never 
     $json = json_encode($export, JSON_THROW_ON_ERROR);
     $token = collect($export['settings']['rows'])->firstWhere('key', 'token');
 
-    expect($token['value'])->toBe(['value' => null, 'secret' => true])
+    expect($token['value'])->toBeNull()
+        ->and($token['is_secret'])->toBeTrue()
         ->and($token['metadata'])->toBeNull()
         ->and($json)->not->toContain('legacy-plaintext-secret')
         ->and($json)->not->toContain('synthetic-digest');
@@ -307,7 +315,7 @@ it('X12: omits product metadata from a marked secret row, so a digest cannot lea
     $profile = collect($export['settings']['rows'])->firstWhere('key', 'profile');
 
     expect(json_encode($export, JSON_THROW_ON_ERROR))->not->toContain('synthetic-digest')
-        ->and($profile['metadata']->person)->toBe(exporterPublicId());
+        ->and($profile['metadata'])->toBe('{"person":"'.exporterPublicId().'"}');
 });
 
 it('X9: accepts other validated public IDs without exporting another person\'s scope', function (): void {
