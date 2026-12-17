@@ -232,13 +232,16 @@ jobs:
 
   pr-title:
     if: github.event_name == 'pull_request'
-    uses: qiick-io/app-ui/.github/workflows/pr-title.yml@f50f81fb01f0a68dc06ddeaea87792ef4bce8c88 # develop after v0.13.0
+    uses: qiick-io/app-ui/.github/workflows/pr-title.yml@5f6a3fc9e61119ca4d6ba02f25c17ff9f99896d4 # app-ui develop after #480, accepts `security`
+
+  reuse:
+    uses: qiick-io/app-ui/.github/workflows/reuse.yml@5f6a3fc9e61119ca4d6ba02f25c17ff9f99896d4 # app-ui develop after #480
 
   migrations-frozen:
     uses: qiick-io/app-ui/.github/workflows/migrations-frozen.yml@f50f81fb01f0a68dc06ddeaea87792ef4bce8c88 # develop after v0.13.0
 
   nightly-failure:
-    needs: [package-matrix, tests, lint, php-quality, databases, erasure, mutation, app-ui-drift, migrations-frozen]
+    needs: [package-matrix, tests, lint, php-quality, databases, erasure, mutation, app-ui-drift, migrations-frozen, reuse]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5

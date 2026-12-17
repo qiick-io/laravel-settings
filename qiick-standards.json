@@ -4,5 +4,7 @@
     "php": true,
     "package": true,
     "erasure": true,
-    "conventions": {}
+    "conventions": {
+        "adopted": ["F36", "F37", "F38", "F41", "F44", "F45"]
+    }
 }

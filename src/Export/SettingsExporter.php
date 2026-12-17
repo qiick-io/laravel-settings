@@ -27,8 +27,9 @@ use SensitiveParameter;
  * never reads it and lists `cache:settings` empty to keep the eraser's store names (F37).
  * Rows in the person's own user scope carry the full setting; rows they only authored in
  * another scope carry just the natural key and the last-write time, because the value
- * can belong to that scope's owner. Ciphertext never leaves the package: an own secret's
- * value is disclosed as `{"value": null, "secret": true}`.
+ * can belong to that scope's owner. Every cell is a scalar or null (F37), so a value or
+ * metadata document travels as JSON text. Ciphertext never leaves the package: an own
+ * secret is disclosed as `"value": null` with `"is_secret": true`.
  */
 final readonly class SettingsExporter
 {
@@ -52,7 +53,7 @@ final readonly class SettingsExporter
      *
      * @param  list<string>  $publicIds
      * @return array{
-     *     settings: array{basis: 'observed', rows: list<array<string, mixed>>},
+     *     settings: array{basis: 'observed', rows: list<array<string, scalar|null>>},
      *     'cache:settings': array{basis: 'observed', rows: list<never>},
      * }
      *
@@ -124,9 +125,10 @@ final readonly class SettingsExporter
                 'group' => $this->scalar($row->group),
                 'key' => $this->scalar($row->key),
                 // Art. 15 discloses that the person has a secret, never its ciphertext.
-                'value' => $isSecret ? ['value' => null, 'secret' => true] : $this->decodeJson($row->value),
+                'value' => $isSecret ? null : $this->jsonText($row->value),
+                'is_secret' => $isSecret,
                 // Product metadata on a secret row can hold a digest or other derived material.
-                'metadata' => $isSecret ? null : $this->decodeJson($row->metadata),
+                'metadata' => $isSecret ? null : $this->jsonText($row->metadata),
                 'revision' => $this->scalar($row->revision),
                 'created_at' => $this->utcTimestamp($row->created_at),
                 'updated_at' => $this->utcTimestamp($row->updated_at),
@@ -190,10 +192,16 @@ final readonly class SettingsExporter
         return is_scalar($value) ? $value : null;
     }
 
-    /** Preserve JSON objects (including empty ones) independently of the database engine. */
-    private function decodeJson(#[SensitiveParameter] mixed $value): mixed
+    /**
+     * Pass the stored document through as the database returns it. Decoding and
+     * re-encoding would round integers beyond PHP's range and fail on numbers beyond
+     * a float's, so spacing and key order stay the database engine's. Text that is not
+     * valid JSON (SQLite does not check the column) is withheld as null: invalid UTF-8
+     * would make the whole export fail to serialise.
+     */
+    private function jsonText(#[SensitiveParameter] mixed $value): ?string
     {
-        return is_string($value) ? json_decode($value) : null;
+        return is_string($value) && json_validate($value) ? $value : null;
     }
 
     /** Interpret stored wall-clock times as UTC and emit whole-second RFC 3339. */

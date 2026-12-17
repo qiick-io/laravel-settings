@@ -17,7 +17,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
 - `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
 - `settings:check` fails when the `settings` table lacks `updated_by`.
-- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `{"value": null, "secret": true}`, and is covered by the X1–X12 conformance checks.
+- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `"value": null` with `"is_secret": true`, and is covered by the X1–X12 conformance checks.
 
 ### Upgrade notes
 
@@ -36,7 +36,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Require PHP 8.4 or later.
 - `settings.created_at` and `settings.updated_at` are non-null, folded into `create_settings_table`; recreate the database. An archive row with null stamps is restored with the restore time.
 - `settings.migrations.load` reads `SETTINGS_MIGRATIONS_LOAD` (default `true`).
-- `SettingsExporter` exports an own secret as `"value": {"value": null, "secret": true}` instead of a flat `secret` flag, reads durable data from the `settings` table only and lists `cache:settings` with no rows instead of reading the in-process memo. The internal `SettingsGroupMemo::exportScope()` is removed.
+- **Breaking:** `SettingsExporter` rows hold only scalar or null cells, the fleet export contract (F37), which freezes at 1.0. `value` and `metadata` are JSON text instead of decoded objects and lists, and an own secret is `"value": null` with the new `"is_secret": true` cell instead of the nested `{"value": null, "secret": true}`. Own-scope rows always carry `is_secret`. See [UPGRADING.md](UPGRADING.md).
+- Release provenance (F36): the release workflow calls the attesting `release-sbom.yml` with `id-token: write` and `attestations: write`, so a release gets a source archive and CycloneDX SBOM with build provenance.
+- `SECURITY.md` follows the fleet template (F38, F41): a supported-versions table whose `1.x` end date is set at the 1.0.0 release, a **Security updates** section, and a CVE ID on every published advisory.
+- REUSE (F44): CI runs `reuse lint` through the reusable `reuse.yml`, and the `REUSE.toml` catch-all uses `closest` precedence so a file's own SPDX header wins.
+- PR titles accept the `security` commit type (F45). `qiick-standards.json` lists F36, F37, F38, F41, F44 and F45 as adopted, so their checks fail instead of warn.
+- Public names that keep their form without a role suffix are recorded in [ADR 0008](docs/adr/0008-public-names-kept-for-1-0.md).
+- `SettingsExporter` reads durable data from the `settings` table only and lists `cache:settings` with no rows instead of reading the in-process memo. The internal `SettingsGroupMemo::exportScope()` is removed.
 - `SettingsExporter` treats a row as a secret when its key is declared `->secret()` even if the row lacks its `encryption` marker, and exports a secret row's `metadata` as null, so neither a legacy plaintext secret nor a digest in product metadata leaves the package.
 - A published config missing a nested key (for example `'migrations' => []`) now takes the shipped value for it, so `SETTINGS_MIGRATIONS_LOAD` applies there too.
 - `settings:export` keeps a beta database's null stamps as null; only `settings:import` fills them with the restore time.
