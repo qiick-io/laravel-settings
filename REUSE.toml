@@ -1,7 +1,9 @@
 version = 1
 
+# Everything this repository's authors wrote, generated files included.
+# `closest`: a file's own SPDX header wins over this entry.
 [[annotations]]
-path = ["**"]
-precedence = "aggregate"
+path = "**"
+precedence = "closest"
 SPDX-FileCopyrightText = "2026 qiick.io"
 SPDX-License-Identifier = "MIT"
