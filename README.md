@@ -36,6 +36,8 @@ Install the beta from Packagist in your Laravel application.
 composer require qiick/laravel-settings:^1.0@RC
 ```
 
+In an application with Laravel Boost, run `php artisan boost:install` and select the package when prompted to install its [guidelines](resources/boost/guidelines/core.blade.php) and [setting declaration skill](resources/boost/skills/qiick-settings-add-setting/SKILL.md).
+
 ## Configuration
 
 Publish the configuration if the application needs to override a default. Run the migrations before the deploy check.

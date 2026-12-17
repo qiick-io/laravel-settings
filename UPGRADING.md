@@ -4,6 +4,17 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.2 to 1.0.0-rc.3
+
+Run `composer update qiick/laravel-settings`. There is no config, schema or migration change.
+
+**Export row shape.** `SettingsExporter::export()` rows now hold only scalar or null cells (the fleet export contract, which freezes at 1.0):
+
+- `value` and `metadata` are JSON text, not decoded objects and lists. Pass them to `json_decode()` where the product needs the structure. Text that is not valid JSON is exported as `null`.
+- An own secret is `"value": null` with `"is_secret": true`, not the nested `{"value": null, "secret": true}`. Own-scope rows always carry `is_secret`.
+
+Update the product's export orchestrator, its tests and any consumer of the export file. The store names and the `basis` value are unchanged.
+
 ## Upgrading from a beta
 
 Published betas used disposable databases. Laravel records migration file
@@ -82,7 +93,7 @@ Run `php artisan settings:check` after upgrading. The live schema check requires
 
 Writes record the actor's public UUID, never the internal user key. By default that is the `public_id` of the user on the default guard; console, queue and system writes, and users without a UUID `public_id`, store NULL. A product with API-key, MCP or other non-guard writers binds its own `Qiick\Settings\Contracts\SettingsActorResolverContract`. The eraser clears the erased user's public ID from rows they last wrote in other scopes and counts them as `anonymised`. Products with their own erasure report checks should expect a non-zero `anonymised` count.
 
-Wire `Qiick\Settings\Export\SettingsExporter` into the product's GDPR export orchestrator next to the eraser. Its `export($userId, $userPublicId, $publicIds = [], $organisationId = null)` return shape is documented in [public-api.md](docs/public-api.md#erasure-and-gdpr-export); store names match `ErasureReport` and the method is read-only. Own-scope rows carry the person's public UUID as `scope_id` and include own secrets as `"value": {"value": null, "secret": true}` (there is no flat `secret` field), also for a declared secret whose row lacks the `encryption` marker, and with `metadata` null on every secret row; `cache:settings` is always listed with no rows, because the export reads durable data from the table only; rows the person only authored elsewhere are reduced to their natural key and `updated_at`. With an organisation ID, the export and the eraser narrow to that organisation's rows (see the organisations bullet above).
+Wire `Qiick\Settings\Export\SettingsExporter` into the product's GDPR export orchestrator next to the eraser. Its `export($userId, $userPublicId, $publicIds = [], $organisationId = null)` return shape is documented in [public-api.md](docs/public-api.md#erasure-and-gdpr-export); store names match `ErasureReport` and the method is read-only. Own-scope rows carry the person's public UUID as `scope_id` and hold only scalar or null cells: `value` and `metadata` are JSON text to pass to `json_decode()`, and an own secret is `"value": null` with `"is_secret": true` (an orchestrator that read the earlier nested `value.secret` or decoded objects reads these cells instead), also for a declared secret whose row lacks the `encryption` marker, and with `metadata` null on every secret row; `cache:settings` is always listed with no rows, because the export reads durable data from the table only; rows the person only authored elsewhere are reduced to their natural key and `updated_at`. With an organisation ID, the export and the eraser narrow to that organisation's rows (see the organisations bullet above).
 
 ## 0.1.0-beta.1 to 0.1.0-beta.2
 

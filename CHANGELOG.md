@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-17
+
 ### Added
 
 - `DeleteOrganisationSettingsAction` deletes all settings for one organisation under the write locks. After commit it clears the settings memo and dispatches `OrganisationSettingsDeletedEvent` with the public organisation UUID and deleted row count for product audit listeners.
@@ -17,10 +19,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - `settings.updated_by` records the public UUID of the last writer, NULL for console and system writes; the eraser clears it for the erased user.
 - `SettingsActorResolverContract` lets a product attribute API-key, MCP and other non-guard writes; the default reads the default guard user's `public_id`.
 - `settings:check` fails when the `settings` table lacks `updated_by`.
-- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `{"value": null, "secret": true}`, and is covered by the X1–X12 conformance checks.
+- `SettingsExporter::export()` answers GDPR Art. 15 / 20 requests from the same two stores as the eraser. It is read-only, returns a documented JSON shape, exports own-scope rows with a public scope ID, reduces rows authored in another scope to their natural key and last-write time, discloses own secrets as `"value": null` with `"is_secret": true`, and is covered by the X1–X12 conformance checks.
 
 ### Upgrade notes
 
+- **From `1.0.0-rc.2`: `SettingsExporter` rows changed shape.** Every cell is a scalar or null. `value` and `metadata` are JSON text (decode with `json_decode()`), and an own secret is `"value": null` with `"is_secret": true`. Update any code that reads the GDPR export. No config or schema change. See [UPGRADING.md](UPGRADING.md#100-rc2-to-100-rc3).
 - Public class names, namespaces and command class names changed before 1.0. Update imports and container bindings using the table in [UPGRADING.md](UPGRADING.md#code-quality-renames-for-10).
 - Recreate the settings tables in a disposable beta database to apply the updated create migration. It widens `scope_id` to 64 characters and `encryption` to 255, adds the nullable `updated_by` column, and uses NO PAD binary collations and UTC `dateTime` columns. Before restoring a beta archive, map user-scope IDs to the owners' lowercase public UUIDs. See [Upgrading from a beta](UPGRADING.md#upgrading-from-a-beta).
 - Beta configs that call `SettingsConfig::defaultMigrationLoading()` or `SettingsConfig::defaultStrictEncryption()` must use the literal `true` before the RC; both helpers are removed. Wire `SettingsExporter` into the product's GDPR export orchestrator next to the eraser.
@@ -36,7 +39,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 - Require PHP 8.4 or later.
 - `settings.created_at` and `settings.updated_at` are non-null, folded into `create_settings_table`; recreate the database. An archive row with null stamps is restored with the restore time.
 - `settings.migrations.load` reads `SETTINGS_MIGRATIONS_LOAD` (default `true`).
-- `SettingsExporter` exports an own secret as `"value": {"value": null, "secret": true}` instead of a flat `secret` flag, reads durable data from the `settings` table only and lists `cache:settings` with no rows instead of reading the in-process memo. The internal `SettingsGroupMemo::exportScope()` is removed.
+- **Breaking:** `SettingsExporter` rows hold only scalar or null cells, the fleet export contract (F37), which freezes at 1.0. `value` and `metadata` are JSON text instead of decoded objects and lists, and an own secret is `"value": null` with the new `"is_secret": true` cell instead of the nested `{"value": null, "secret": true}`. Own-scope rows always carry `is_secret`. See [UPGRADING.md](UPGRADING.md).
+- Release provenance (F36): the release workflow calls the attesting `release-sbom.yml` with `id-token: write` and `attestations: write`, so a release gets a source archive and CycloneDX SBOM with build provenance.
+- `SECURITY.md` follows the fleet template (F38, F41): a supported-versions table whose `1.x` end date is set at the 1.0.0 release, a **Security updates** section, and a CVE ID on every published advisory.
+- REUSE (F44): CI runs `reuse lint` through the reusable `reuse.yml`, and the `REUSE.toml` catch-all uses `closest` precedence so a file's own SPDX header wins.
+- PR titles accept the `security` commit type (F45). `qiick-standards.json` lists F36, F37, F38, F41, F44 and F45 as adopted, so their checks fail instead of warn.
+- Public names that keep their form without a role suffix are recorded in [ADR 0008](docs/adr/0008-public-names-kept-for-1-0.md).
+- `SettingsExporter` reads durable data from the `settings` table only and lists `cache:settings` with no rows instead of reading the in-process memo. The internal `SettingsGroupMemo::exportScope()` is removed.
 - `SettingsExporter` treats a row as a secret when its key is declared `->secret()` even if the row lacks its `encryption` marker, and exports a secret row's `metadata` as null, so neither a legacy plaintext secret nor a digest in product metadata leaves the package.
 - A published config missing a nested key (for example `'migrations' => []`) now takes the shipped value for it, so `SETTINGS_MIGRATIONS_LOAD` applies there too.
 - `settings:export` keeps a beta database's null stamps as null; only `settings:import` fills them with the restore time.
@@ -106,6 +115,7 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v0.1.0-beta.2...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...develop
+[1.0.0-rc.3]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [0.1.0-beta.2]: https://github.com/qiick-io/laravel-settings/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/qiick-io/laravel-settings/compare/830363d05e59b6f113ea639bb4df1e5d9119461e...v0.1.0-beta.1
