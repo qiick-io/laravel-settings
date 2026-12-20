@@ -184,6 +184,28 @@ it('reports mismatched database values without including the stored value', func
         ->and($settings->bool('enabled'))->toBeFalse();
 });
 
+it('treats a stored JSON number outside the finite float range as a type mismatch', function (): void {
+    DB::table('settings')->insert([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'modules',
+        'value' => '{"count":1e400}',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+    $settings = app(SettingsContract::class);
+
+    expect($settings->array('modules'))->toBe(['one'])
+        ->and($settings->all('app')['modules'])->toBe(['one']);
+
+    $this->artisan('settings:verify')
+        ->expectsOutput('1 settings rows failed verification.')
+        ->assertExitCode(1);
+})->skip(
+    fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
+    'Only SQLite stores a JSON number beyond the float range verbatim.',
+);
+
 it('stores ciphertext and exposes only a presence flag for secret settings', function (): void {
     $settings = app(SettingsContract::class);
     $plaintext = 'synthetic database secret';
@@ -299,7 +321,7 @@ it('rejects a batch whose JSON or group revision cannot be stored', function ():
     $settings->set([]);
     expect($settings->revision('app'))->toBe(0);
     expect(fn () => $settings->set(['name' => 'first', 'modules' => [INF]]))
-        ->toThrow(InvalidArgumentException::class, 'cannot be encoded as JSON');
+        ->toThrow(InvalidArgumentException::class, 'does not match its declared type');
 
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'design', 'key' => 'footer', 'revision' => 2147483646, 'value' => '"previous"',

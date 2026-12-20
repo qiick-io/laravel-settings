@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed
+
+- A JSON setting whose stored number is outside the finite float range now uses the declared default, reports `SettingTypeMismatchException`, and fails `settings:verify`. Previously the reader returned `INF` and verification still passed.
+
 ## [1.0.0-rc.3] - 2026-12-17
 
 ### Added

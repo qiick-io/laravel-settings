@@ -271,7 +271,8 @@ final class Definition
             'int' => is_int($value),
             'float' => is_float($value) && is_finite($value),
             'string' => is_string($value),
-            'json' => is_array($value),
+            // JSON numbers outside the finite float range decode as INF, which cannot be written back.
+            'json' => is_array($value) && json_encode($value) !== false,
             'enum' => $value instanceof BackedEnum && $value::class === $this->enumClass,
         };
     }
