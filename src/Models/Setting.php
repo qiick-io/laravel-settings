@@ -53,8 +53,13 @@ final class Setting extends Model
         return parent::asDateTime($value)->utc();
     }
 
-    /** Keep whole floats distinct from integers on a JSON round trip. */
-    protected function asJson($value, $flags = JSON_PRESERVE_ZERO_FRACTION): string|false
+    /**
+     * Keep whole floats distinct from integers on a JSON round trip.
+     *
+     * The default flags are zero so every caller ORs in
+     * `JSON_PRESERVE_ZERO_FRACTION`, including this model's setter.
+     */
+    protected function asJson($value, $flags = 0): string|false
     {
         return json_encode($value, $flags | JSON_PRESERVE_ZERO_FRACTION);
     }
@@ -75,7 +80,7 @@ final class Setting extends Model
     {
         return Attribute::make(
             get: function (mixed $value): mixed {
-                if ($value === null || $value === '') {
+                if ($value === null) {
                     return null;
                 }
 
@@ -83,6 +88,8 @@ final class Setting extends Model
                     return $value;
                 }
 
+                // Empty text and malformed JSON both decode to null, matching
+                // the rc.1 and rc.2 json cast on SQLite.
                 return json_decode($value, true);
             },
             set: function (mixed $value): ?string {

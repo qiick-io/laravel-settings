@@ -36,6 +36,38 @@ it('round-trips JSON values with their original type', function (mixed $value): 
     'null' => [null],
 ]);
 
+it('stores a whole float with a fractional part so it round-trips as a float', function (): void {
+    $setting = new Setting;
+    $setting->forceFill([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'example',
+        'value' => 2.0,
+    ])->save();
+
+    expect($setting->getAttributes()['value'])->toBe('2.0')
+        ->and($setting->fresh()?->value)->toBe(2.0);
+});
+
+it('reads an empty stored JSON value as null', function (): void {
+    $setting = new Setting;
+    $setting->setRawAttributes(['value' => ''], sync: true);
+
+    expect($setting->value)->toBeNull();
+});
+
+it('stores angle brackets without hex-escaping them', function (): void {
+    $setting = new Setting;
+    $setting->forceFill([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'example',
+        'value' => '<tag>',
+    ])->save();
+
+    expect($setting->getAttributes()['value'])->toBe('"<tag>"');
+});
+
 it('stores null when a value cannot be encoded as JSON', function (): void {
     $setting = new Setting;
     $setting->forceFill([
