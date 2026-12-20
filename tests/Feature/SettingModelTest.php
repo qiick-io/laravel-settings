@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Casts\Json;
+use Illuminate\Database\Eloquent\JsonEncodingException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -68,16 +70,39 @@ it('stores angle brackets without hex-escaping them', function (): void {
     expect($setting->getAttributes()['value'])->toBe('"<tag>"');
 });
 
-it('stores null when a value cannot be encoded as JSON', function (): void {
+it('preserves the stored value when a later write cannot be encoded as JSON', function (): void {
     $setting = new Setting;
     $setting->forceFill([
         'scope' => 'instance',
         'group' => 'app',
         'key' => 'example',
-        'value' => INF,
+        'value' => ['kept' => true],
+    ])->save();
+
+    expect(fn () => $setting->forceFill(['value' => INF])->save())
+        ->toThrow(JsonEncodingException::class);
+
+    expect(Setting::query()->where('key', 'example')->first()?->value)->toBe(['kept' => true])
+        ->and(DB::table('settings')->where('key', 'example')->value('value'))->toBe('{"kept":true}');
+});
+
+it('decodes stored JSON through a host Json::decodeUsing() callback', function (): void {
+    DB::table('settings')->insert([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'example',
+        'value' => '{"modules":true}',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
     ]);
 
-    expect($setting->getAttributes()['value'])->toBeNull();
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        expect(Setting::query()->where('key', 'example')->first()?->value)->toBe(['decoded_by' => 'host']);
+    } finally {
+        Json::decodeUsing(null);
+    }
 });
 
 it('reads a stored empty JSON object as an empty array', function (): void {
