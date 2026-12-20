@@ -36,6 +36,35 @@ it('round-trips JSON values with their original type', function (mixed $value): 
     'null' => [null],
 ]);
 
+it('stores null when a value cannot be encoded as JSON', function (): void {
+    $setting = new Setting;
+    $setting->forceFill([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'example',
+        'value' => INF,
+    ]);
+
+    expect($setting->getAttributes()['value'])->toBeNull();
+});
+
+it('keeps a stored empty JSON object distinct from an empty list', function (): void {
+    DB::table('settings')->insert([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'example',
+        'value' => '{}',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    expect(Setting::query()->where('key', 'example')->first()?->value)->toBeInstanceOf(stdClass::class);
+
+    DB::table('settings')->where('key', 'example')->update(['value' => '[]']);
+
+    expect(Setting::query()->where('key', 'example')->first()?->value)->toBe([]);
+});
+
 it('keeps raw values, the author and the internal ID out of model serialization', function (): void {
     $setting = new Setting;
     $setting->setRawAttributes([

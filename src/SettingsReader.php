@@ -14,7 +14,7 @@ use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 
 /** @internal Resolves stored values and defaults without exposing secret settings. */
-final readonly class SettingsReader
+readonly class SettingsReader
 {
     public function __construct(
         private DefinitionRegistry $definitions,

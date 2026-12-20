@@ -4,6 +4,16 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.3 to the next release
+
+Run `composer update qiick/laravel-settings`. There is no config, schema or migration change.
+
+**Boolean reads.** `SettingsContract::bool()` returns `?bool`. When the definition has no default, or the default is null, a missing value reads as `null` from both `bool()` and `all()`. Update type hints and comparisons that assumed a bare `bool`.
+
+**Empty JSON objects.** A JSON setting stored as `{}` reads as `stdClass` from `array()`, `all()` and `forEdit()`. An empty list still reads as `[]`. Non-empty JSON objects still read as arrays. `set()` accepts an empty `stdClass` and stores `{}`.
+
+**Archive integers.** Export and import keep JSON integers beyond `PHP_INT_MAX` as the stored digits. No product change is required.
+
 ## 1.0.0-rc.2 to 1.0.0-rc.3
 
 Run `composer update qiick/laravel-settings`. There is no config, schema or migration change.

@@ -9,6 +9,7 @@ use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Database\SettingsTable;
 use SensitiveParameter;
+use stdClass;
 
 /** @internal Implements the typed settings API on the application's database. */
 final readonly class DatabaseSettings implements SettingsContract
@@ -34,9 +35,11 @@ final readonly class DatabaseSettings implements SettingsContract
         return is_int($value) ? $value : null;
     }
 
-    public function bool(string $key, ?ScopeRef $scope = null): bool
+    public function bool(string $key, ?ScopeRef $scope = null): ?bool
     {
-        return $this->reader->value($key, $scope ?? ScopeRef::instance(), 'bool') === true;
+        $value = $this->reader->value($key, $scope ?? ScopeRef::instance(), 'bool');
+
+        return is_bool($value) ? $value : null;
     }
 
     public function float(string $key, ?ScopeRef $scope = null): ?float
@@ -46,11 +49,16 @@ final readonly class DatabaseSettings implements SettingsContract
         return is_float($value) ? $value : null;
     }
 
-    public function array(string $key, ?ScopeRef $scope = null): ?array
+    /** @return array<array-key, mixed>|stdClass|null */
+    public function array(string $key, ?ScopeRef $scope = null): array|object|null
     {
         $value = $this->reader->value($key, $scope ?? ScopeRef::instance(), 'json');
 
-        return is_array($value) ? $value : null;
+        if (is_array($value) || ($value instanceof stdClass && get_object_vars($value) === [])) {
+            return $value;
+        }
+
+        return null;
     }
 
     public function enum(string $key, string $enum, ?ScopeRef $scope = null): ?BackedEnum

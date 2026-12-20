@@ -8,7 +8,9 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Database\SettingsVerification;
 use Qiick\Settings\Definition;
+use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -114,4 +116,16 @@ it('rejects a single encrypted row with an unsupported algorithm', function (): 
     $this->artisan('settings:verify')
         ->expectsOutput('1 settings rows failed verification.')
         ->assertExitCode(1);
+});
+
+it('decodes JSON integers beyond PHP_INT_MAX without rounding them to floats', function (): void {
+    $row = new Setting;
+    $row->setRawAttributes([
+        'value' => '{"count":9223372036854775809}',
+        'metadata' => '9223372036854775809',
+    ], sync: true);
+    $verification = app(SettingsVerification::class);
+
+    expect($verification->json($row, 'value')->count)->toBe('9223372036854775809')
+        ->and($verification->json($row, 'metadata'))->toBe('9223372036854775809');
 });

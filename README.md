@@ -14,7 +14,7 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
-> **Pre-release.** `0.1.0-beta.2` is on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
+> **Pre-release.** `1.0.0-rc.3` is the current release candidate on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
 
 ## What it is / who it is for / not for
 
@@ -63,7 +63,7 @@ return [
 
 Definitions use the `app` group and allow only the `instance` scope by default. Use `in()` and `scopes()` to opt into other groups and scopes. Closures supply defaults on demand.
 
-`json()` accepts PHP lists and associative arrays. MySQL may reorder keys in an associative array stored as a JSON object. Use a list when order matters. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
+`json()` accepts PHP lists and associative arrays. An empty JSON object reads as `stdClass`, not as an empty list. MySQL may reorder keys in an associative array stored as a JSON object. Use a list when order matters. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
 
 Secret definitions use `string()->secret()` and have a null default. The package reads secrets from encrypted database values. Products that provide their own environment fallback handle it in application code.
 
@@ -77,7 +77,7 @@ Every write passes each key to `SettingsChangeRecorderContract` inside its trans
 
 ## Reading and editing settings
 
-Resolve `Qiick\Settings\Contracts\SettingsContract` from the Laravel container. Typed reads use the stored value or the declared default. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
+Resolve `Qiick\Settings\Contracts\SettingsContract` from the Laravel container. Typed reads use the stored value or the declared default, including a null default. `bool()` therefore returns `null` when the boolean default is null. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
 
 Typed reads throw `InvalidArgumentException` for an undeclared key, a type or enum mismatch, or a scope the definition does not allow. When a stored non-secret value fails validation, the reader reports `SettingTypeMismatchException` and returns the declared default.
 

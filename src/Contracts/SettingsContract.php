@@ -16,12 +16,12 @@ interface SettingsContract
 
     public function int(string $key, ?ScopeRef $scope = null): ?int;
 
-    public function bool(string $key, ?ScopeRef $scope = null): bool;
+    public function bool(string $key, ?ScopeRef $scope = null): ?bool;
 
     public function float(string $key, ?ScopeRef $scope = null): ?float;
 
-    /** @return array<array-key, mixed>|null */
-    public function array(string $key, ?ScopeRef $scope = null): ?array;
+    /** @return array<array-key, mixed>|\stdClass|null */
+    public function array(string $key, ?ScopeRef $scope = null): array|object|null;
 
     /**
      * @template TEnum of BackedEnum
