@@ -76,7 +76,7 @@ it('rejects values of the wrong type without coercion', function (string $type, 
     'string' => ['string', '', false],
     'json list' => ['json', [1, true], '[]'],
     'json associative array' => ['json', ['enabled' => true], (object) ['enabled' => true]],
-    'json empty object' => ['json', new stdClass, '{}'],
+    'json empty array' => ['json', [], new stdClass],
     'json nonfinite number' => ['json', [1.0], [INF]],
 ]);
 

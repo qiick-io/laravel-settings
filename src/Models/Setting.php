@@ -8,7 +8,6 @@ use DateTimeInterface;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Date;
-use Qiick\Settings\Support\JsonValue;
 
 /**
  * Stores JSON values or ciphertext without interpreting the declared setting type.
@@ -61,10 +60,14 @@ final class Setting extends Model
     }
 
     /**
-     * Decode stored JSON without turning `{}` into `[]`.
+     * Decode stored JSON the way rc.1 and rc.2 did.
      *
-     * The Eloquent `json` cast uses associative decoding, so an empty object and
-     * an empty list become the same PHP array. Typed reads need the empty object.
+     * Associative `json_decode()` without throwing reads a map whose key starts
+     * with NUL, and it turns malformed SQLite JSON into null instead of a read
+     * exception. Object decoding rejects the NUL key, and `JSON_THROW_ON_ERROR`
+     * rejects the malformed text. An empty object and an empty list both become
+     * `[]`. Integers beyond `PHP_INT_MAX` still round to floats on this read;
+     * archive export and `SettingsVerification::json()` keep the stored digits.
      *
      * @return Attribute<mixed, mixed>
      */
@@ -72,7 +75,7 @@ final class Setting extends Model
     {
         return Attribute::make(
             get: function (mixed $value): mixed {
-                if ($value === null) {
+                if ($value === null || $value === '') {
                     return null;
                 }
 
@@ -80,7 +83,7 @@ final class Setting extends Model
                     return $value;
                 }
 
-                return JsonValue::decode($value);
+                return json_decode($value, true);
             },
             set: function (mixed $value): ?string {
                 if ($value === null) {

@@ -7,7 +7,6 @@ namespace Qiick\Settings;
 use BackedEnum;
 use Closure;
 use InvalidArgumentException;
-use Qiick\Settings\Support\JsonValue;
 use Qiick\Settings\Support\StorageIdentifier;
 use SensitiveParameter;
 use TypeError;
@@ -88,7 +87,7 @@ final class Definition
         return new self($key, 'string');
     }
 
-    /** Declares a PHP list, associative array or empty JSON object stored as JSON. */
+    /** Declares a PHP list or associative array stored as JSON. */
     public static function json(string $key): self
     {
         return new self($key, 'json');
@@ -273,8 +272,7 @@ final class Definition
             'float' => is_float($value) && is_finite($value),
             'string' => is_string($value),
             // JSON numbers outside the finite float range decode as INF, which cannot be written back.
-            // An empty JSON object is a stdClass because PHP cannot tell `{}` from `[]` as an array.
-            'json' => (is_array($value) || JsonValue::isEmptyObject($value)) && json_encode($value) !== false,
+            'json' => is_array($value) && json_encode($value) !== false,
             'enum' => $value instanceof BackedEnum && $value::class === $this->enumClass,
         };
     }

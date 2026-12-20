@@ -48,7 +48,7 @@ it('stores null when a value cannot be encoded as JSON', function (): void {
     expect($setting->getAttributes()['value'])->toBeNull();
 });
 
-it('keeps a stored empty JSON object distinct from an empty list', function (): void {
+it('reads a stored empty JSON object as an empty array', function (): void {
     DB::table('settings')->insert([
         'scope' => 'instance',
         'group' => 'app',
@@ -58,7 +58,7 @@ it('keeps a stored empty JSON object distinct from an empty list', function (): 
         'updated_at' => '2026-12-01 00:00:00',
     ]);
 
-    expect(Setting::query()->where('key', 'example')->first()?->value)->toBeInstanceOf(stdClass::class);
+    expect(Setting::query()->where('key', 'example')->first()?->value)->toBe([]);
 
     DB::table('settings')->where('key', 'example')->update(['value' => '[]']);
 

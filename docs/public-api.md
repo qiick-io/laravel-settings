@@ -29,7 +29,7 @@ Laravel discovers the package's provider through Composer.
 
 Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 64-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
-Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. An empty JSON object reads as `stdClass`; a non-empty JSON object still reads as an array. Defaults are described in the [README](../README.md#declaring-settings).
+Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. A stored empty JSON object reads as `[]`. Defaults are described in the [README](../README.md#declaring-settings).
 
 Definition inheritance and value upcasting are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
@@ -37,7 +37,7 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 `Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
 
-`SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `?bool`, so a null boolean default reads as `null`, the same value `all()` returns. `array()` returns `array|\stdClass|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
+`SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` returns `null`. `array()` returns `array|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
 `SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 

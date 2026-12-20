@@ -191,8 +191,7 @@ it('reports mismatched database values without including the stored value', func
         ->and($settings->bool('enabled'))->toBeFalse();
 });
 
-it('keeps a stored empty JSON object distinct from an empty list', function (): void {
-    $settings = app(SettingsContract::class);
+it('reads a stored empty JSON object as an empty array', function (): void {
     DB::table('settings')->insert([
         'scope' => 'instance',
         'group' => 'app',
@@ -204,21 +203,11 @@ it('keeps a stored empty JSON object distinct from an empty list', function (): 
     app()->forgetScopedInstances();
     $settings = app(SettingsContract::class);
 
-    expect($settings->array('modules'))->toBeInstanceOf(stdClass::class)
-        ->and($settings->all('app')['modules'])->toBeInstanceOf(stdClass::class);
-
-    $settings->set(['modules' => []]);
-
     expect($settings->array('modules'))->toBe([])
         ->and($settings->all('app')['modules'])->toBe([]);
-
-    $settings->set(['modules' => new stdClass]);
-
-    expect($settings->array('modules'))->toBeInstanceOf(stdClass::class)
-        ->and(DB::table('settings')->where('key', 'modules')->value('value'))->toBe('{}');
 });
 
-it('returns a null boolean default from bool() and all()', function (): void {
+it('reads a null boolean default as false from bool() and as null from all()', function (): void {
     app()->instance('nullable-bool-schema', new ArraySettingsSchema([
         Definition::bool('optional_flag'),
     ]));
@@ -226,7 +215,7 @@ it('returns a null boolean default from bool() and all()', function (): void {
     app()->forgetScopedInstances();
     $settings = app(SettingsContract::class);
 
-    expect($settings->bool('optional_flag'))->toBeNull()
+    expect($settings->bool('optional_flag'))->toBeFalse()
         ->and($settings->all('app')['optional_flag'])->toBeNull();
 
     $settings->set(['optional_flag' => false]);
@@ -253,7 +242,7 @@ it('returns null when an enum read is not an instance of the declared enum', fun
     expect($settings->enum('policy', RuntimePasswordPolicy::class))->toBeNull();
 });
 
-it('returns null when a JSON read is neither an array nor an empty object', function (): void {
+it('returns null when a JSON read is not an array', function (): void {
     $reader = new readonly class(app(DefinitionRegistry::class), app(SettingsGroupMemo::class), app(SettingsConfig::class), app(ExceptionHandler::class)) extends SettingsReader
     {
         public function value(string $key, ScopeRef $scope, string $type, ?string $enum = null): mixed
