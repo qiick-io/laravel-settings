@@ -82,8 +82,9 @@ it('preserves the stored value when a later write cannot be encoded as JSON', fu
     expect(fn () => $setting->forceFill(['value' => INF])->save())
         ->toThrow(JsonEncodingException::class);
 
+    // MySQL and MariaDB rewrite JSON object spacing, so the stored text is compared decoded.
     expect(Setting::query()->where('key', 'example')->first()?->value)->toBe(['kept' => true])
-        ->and(DB::table('settings')->where('key', 'example')->value('value'))->toBe('{"kept":true}');
+        ->and(json_decode(DB::table('settings')->where('key', 'example')->value('value'), true))->toBe(['kept' => true]);
 });
 
 it('decodes stored JSON through a host Json::decodeUsing() callback', function (): void {
