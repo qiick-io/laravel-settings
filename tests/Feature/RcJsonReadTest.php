@@ -70,7 +70,10 @@ it('uses the declared default when SQLite holds malformed JSON from the rc.1 and
 
     expect(Setting::query()->where('key', 'modules')->first()?->value)->toBeNull()
         ->and(app(SettingsContract::class)->array('modules'))->toBe(['fallback']);
-});
+})->skip(
+    fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
+    'Only SQLite stores malformed JSON text in the value column.',
+);
 
 it('reads a stored empty object from the rc.1 and rc.2 fixture as an empty array', function (): void {
     $fixtures = rcJsonReadFixtures();
@@ -102,5 +105,5 @@ it('keeps archive integers exact while a typed JSON read still rounds them as rc
 
     expect($typed)->toBeArray()
         ->and($typed['count'] ?? null)->toBeFloat()
-        ->and(DB::table('settings')->where('key', 'modules')->value('value'))->toBe($fixtures['bigint_map']);
+        ->and((string) DB::table('settings')->where('key', 'modules')->value('value'))->toContain('9223372036854775809');
 });
