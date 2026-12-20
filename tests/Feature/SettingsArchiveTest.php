@@ -13,7 +13,9 @@ use Illuminate\Support\Facades\Schema;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Database\SettingsArchive;
+use Qiick\Settings\Database\SettingsVerification;
 use Qiick\Settings\Definition;
+use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
 use Qiick\Settings\Testing\ArraySettingsSchema;
@@ -515,3 +517,47 @@ it('restores the same key in two organisations', function (): void {
 
     expect(DB::table('settings')->orderBy('id')->pluck('organisation_id')->all())->toBe(['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff']);
 });
+
+it('keeps JSON integers beyond PHP_INT_MAX exact through verification and the archive', function (): void {
+    app()->instance('archive-json-schema', new ArraySettingsSchema([
+        Definition::json('payload'),
+    ]));
+    app()->tag('archive-json-schema', SettingsSchemaContract::class);
+    $digits = '9223372036854775809';
+    DB::table('settings')->insert([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'payload',
+        'value' => '{"count":'.$digits.'}',
+        'metadata' => $digits,
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+    $row = Setting::query()->where('key', 'payload')->first();
+    $decoded = app(SettingsVerification::class)->json($row, 'value');
+
+    expect($decoded->count)->toBe($digits)
+        ->and(app(SettingsVerification::class)->json($row, 'metadata'))->toBe($digits);
+
+    $this->artisan('settings:verify')->assertSuccessful();
+    expect(Artisan::call('settings:export'))->toBe(0);
+    $output = Artisan::output();
+    expect($output)->toContain($digits)
+        ->and($output)->not->toContain('9.223372036854776e+18')
+        ->and($output)->not->toContain('"'.$digits.'"');
+
+    DB::table('settings')->delete();
+    $file = settingsArchiveFile($output);
+
+    try {
+        $this->artisan('settings:import', ['file' => $file])->assertSuccessful();
+        $restored = DB::table('settings')->where('key', 'payload')->first();
+        expect($restored->value)->toBe('{"count":'.$digits.'}')
+            ->and($restored->metadata)->toBe($digits);
+    } finally {
+        unlink($file);
+    }
+})->skip(
+    fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
+    'Only SQLite stores these numbers verbatim in a JSON column.',
+);

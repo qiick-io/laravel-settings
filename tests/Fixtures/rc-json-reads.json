@@ -1,0 +1,7 @@
+{
+  "description": "JSON texts that rc.1 and rc.2 stored or accepted on SQLite and later read without throwing. Associative json_decode() without JSON_THROW_ON_ERROR is the round trip those releases used.",
+  "nul_key_map": "{\"\\u0000foo\":1}",
+  "malformed_sqlite_json": "{",
+  "empty_object": "{}",
+  "bigint_map": "{\"count\":9223372036854775809}"
+}

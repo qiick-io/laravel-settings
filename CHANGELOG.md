@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed
+
+- A JSON setting whose stored number is outside the finite float range now uses the declared default, reports `SettingTypeMismatchException`, and fails `settings:verify`. Previously the reader returned `INF` and verification still passed.
+- Archive export and import keep JSON integers beyond `PHP_INT_MAX` as the stored digits. Verification no longer rounds those integers to floats when it decodes JSON. The archive copies stored JSON text: `JSON_BIGINT_AS_STRING` would rewrite the numbers as JSON strings on re-encode, and refusing them would block a backup of valid stored JSON. `SettingsVerification::isValid()` still hands upcasters the model-decoded value, so those integers still reach an upcaster as rounded floats.
+
+### Upgrade notes
+
+- **From `1.0.0-rc.3`:** no public API change. A JSON setting stored as `{}` still reads as `[]`. `bool()` still returns `bool`: a null boolean default reads as `false` from `bool()` and as `null` from `all()`. A product still on `1.0.0-rc.1` that configures a custom `settings.columns.scope_id` must set `settings.migrations.load` to `false` before boot, because that check landed after rc.1. See [UPGRADING.md](UPGRADING.md#100-rc3-to-the-next-release).
+
 ## [1.0.0-rc.3] - 2026-12-17
 
 ### Added

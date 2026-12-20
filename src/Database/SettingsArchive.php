@@ -15,6 +15,7 @@ use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Support\DefinitionRegistry;
+use Qiick\Settings\Support\JsonText;
 use Qiick\Settings\Support\StorageIdentifier;
 use SensitiveParameter;
 use stdClass;
@@ -53,23 +54,23 @@ final readonly class SettingsArchive
 
             $this->verifyForTransfer($row, $definitions);
             $scope = $this->verification->scopeOf($row);
-            $rows[] = [
+            $rows[] = $this->encodeRow([
                 'scope' => $scope->scope,
                 'scope_id' => $scope->id,
                 'organisation_id' => $scope->organisationId,
                 'group' => $row->group,
                 'key' => $row->key,
-                'value' => $this->verification->json($row, 'value'),
+                'value' => $this->rawJson($row, 'value'),
                 'encryption' => $row->encryption,
                 'value_version' => $row->storedValueVersion(),
                 'revision' => $this->revision($row->revision),
-                'metadata' => $this->verification->json($row, 'metadata'),
+                'metadata' => $this->rawJson($row, 'metadata'),
                 'created_at' => $this->timestamp($row->getRawOriginal('created_at')),
                 'updated_at' => $this->timestamp($row->getRawOriginal('updated_at')),
-            ];
+            ]);
         }
 
-        return json_encode(['version' => self::ARCHIVE_VERSION, 'settings' => $rows], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        return '{"version":'.self::ARCHIVE_VERSION.',"settings":['.implode(',', $rows).']}';
     }
 
     public function restore(string $file, bool $isDryRun): ?int
@@ -110,12 +111,18 @@ final readonly class SettingsArchive
             throw new InvalidArgumentException('The settings archive version or structure is invalid.');
         }
 
-        if ($version === self::FIRST_ARCHIVE_VERSION) {
-            foreach ($document->settings as $row) {
-                if (! $row instanceof stdClass) {
-                    continue;
-                }
+        $rawRows = JsonText::arrayElements(JsonText::objectMember($contents, 'settings') ?? '');
 
+        if (count($rawRows) !== count($document->settings)) {
+            throw new InvalidArgumentException('The settings archive version or structure is invalid.');
+        }
+
+        foreach ($document->settings as $index => $row) {
+            if (! $row instanceof stdClass) {
+                continue;
+            }
+
+            if ($version === self::FIRST_ARCHIVE_VERSION) {
                 if (property_exists($row, 'organisation_id') || property_exists($row, 'value_version')) {
                     throw new InvalidArgumentException('A settings archive row has unexpected fields.');
                 }
@@ -123,6 +130,9 @@ final readonly class SettingsArchive
                 $row->organisation_id = null;
                 $row->value_version = 1;
             }
+
+            $row->value = $this->importedJson(JsonText::objectMember($rawRows[$index], 'value'));
+            $row->metadata = $this->importedJson(JsonText::objectMember($rawRows[$index], 'metadata'));
         }
 
         return $document->settings;
@@ -231,11 +241,11 @@ final readonly class SettingsArchive
             'organisation_id' => $organisationId,
             'group' => $group,
             'key' => $key,
-            'value' => $this->json($fields['value']),
+            'value' => $this->storedJson($fields['value']),
             'encryption' => $encryption,
             'value_version' => $this->valueVersion($fields['value_version']),
             'revision' => $this->revision($fields['revision']),
-            'metadata' => $this->json($fields['metadata']),
+            'metadata' => $this->storedJson($fields['metadata']),
             // The columns are non-null, but a version-1 archive taken from a beta database can
             // carry null stamps; such a row is restored with the restore time so it still loads.
             'created_at' => $this->timestamp($fields['created_at']) ?? Date::now('UTC')->toDateTimeString(),
@@ -251,9 +261,75 @@ final readonly class SettingsArchive
         }
     }
 
-    private function json(#[SensitiveParameter] mixed $value): ?string
+    /**
+     * @param  array{
+     *     scope: string,
+     *     scope_id: string,
+     *     organisation_id: string|null,
+     *     group: string,
+     *     key: string,
+     *     value: string|null,
+     *     encryption: string|null,
+     *     value_version: int,
+     *     revision: int,
+     *     metadata: string|null,
+     *     created_at: string|null,
+     *     updated_at: string|null
+     * }  $row
+     */
+    private function encodeRow(#[SensitiveParameter] array $row): string
     {
-        return $value === null ? null : json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        return '{'
+            .'"scope":'.json_encode($row['scope'], JSON_THROW_ON_ERROR).','
+            .'"scope_id":'.json_encode($row['scope_id'], JSON_THROW_ON_ERROR).','
+            .'"organisation_id":'.json_encode($row['organisation_id'], JSON_THROW_ON_ERROR).','
+            .'"group":'.json_encode($row['group'], JSON_THROW_ON_ERROR).','
+            .'"key":'.json_encode($row['key'], JSON_THROW_ON_ERROR).','
+            .'"value":'.($row['value'] ?? 'null').','
+            .'"encryption":'.json_encode($row['encryption'], JSON_THROW_ON_ERROR).','
+            .'"value_version":'.$row['value_version'].','
+            .'"revision":'.$row['revision'].','
+            .'"metadata":'.($row['metadata'] ?? 'null').','
+            .'"created_at":'.json_encode($row['created_at'], JSON_THROW_ON_ERROR).','
+            .'"updated_at":'.json_encode($row['updated_at'], JSON_THROW_ON_ERROR)
+            .'}';
+    }
+
+    private function rawJson(#[SensitiveParameter] Setting $row, string $attribute): ?string
+    {
+        $raw = $row->getRawOriginal($attribute);
+
+        if ($raw === null) {
+            return null;
+        }
+
+        if (! is_string($raw) || ! json_validate($raw)) {
+            throw new InvalidArgumentException('A settings JSON column has an invalid storage value.');
+        }
+
+        return $raw;
+    }
+
+    private function importedJson(?string $raw): ?string
+    {
+        if ($raw === null) {
+            throw new InvalidArgumentException('A settings archive row has unexpected fields.');
+        }
+
+        return $raw === 'null' ? null : $raw;
+    }
+
+    private function storedJson(#[SensitiveParameter] mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (! is_string($value) || ! json_validate($value)) {
+            throw new InvalidArgumentException('A settings archive row has invalid field types.');
+        }
+
+        return $value;
     }
 
     private function valueVersion(mixed $version): int

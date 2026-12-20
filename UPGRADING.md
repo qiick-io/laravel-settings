@@ -4,6 +4,18 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.3 to the next release
+
+Run `composer update qiick/laravel-settings`. There is no schema or migration change.
+
+**Boolean reads.** `SettingsContract::bool()` still returns `bool`. When the definition has no default, or the default is null, `bool()` reads a missing value as `false` while `all()` returns `null`.
+
+**Empty JSON objects.** A JSON setting stored as `{}` still reads as `[]` from `array()`, `all()` and `forEdit()`, the same as an empty list.
+
+**Archive integers.** Export and import keep JSON integers beyond `PHP_INT_MAX` as the stored digits. No product change is required.
+
+**Custom scope column from rc.1.** `1.0.0-rc.1` allowed a custom `settings.columns.scope_id` while package migrations were enabled. From `1.0.0-rc.2` onward, boot rejects that combination. A product that still uses a custom column must set `settings.migrations.load` to `false` and manage both settings tables. See [Adopting settings in externa 1.x](#adopting-settings-in-externa-1x).
+
 ## 1.0.0-rc.2 to 1.0.0-rc.3
 
 Run `composer update qiick/laravel-settings`. There is no config, schema or migration change.
