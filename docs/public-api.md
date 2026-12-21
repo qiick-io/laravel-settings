@@ -29,7 +29,7 @@ Laravel discovers the package's provider through Composer.
 
 Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 64-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
-Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. Defaults are described in the [README](../README.md#declaring-settings).
+Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. A stored empty JSON object reads as `[]`. Defaults are described in the [README](../README.md#declaring-settings).
 
 Definition inheritance and value upcasting are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
@@ -37,7 +37,7 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 `Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
 
-`SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
+`SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` returns `null`. `array()` returns `array|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
 `SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
@@ -139,7 +139,7 @@ Every nested key missing from a published copy takes the shipped value, includin
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 
-The private storage archive has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. The archive preserves UTC storage timestamps in `Y-m-d H:i:s` format. It stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. User-scope rows in either version require lowercase public UUIDs. Convert older user-scope archive IDs using the product’s verified user mapping before import. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
+The private storage archive has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. Export and import copy `value` and `metadata` as stored JSON text, so integers beyond `PHP_INT_MAX` keep their digits. The archive preserves UTC storage timestamps in `Y-m-d H:i:s` format. It stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. User-scope rows in either version require lowercase public UUIDs. Convert older user-scope archive IDs using the product’s verified user mapping before import. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
 
 New archive formats can be added under a new version while retaining version-2 export compatibility and support for importing versions 1 and 2 throughout 1.x. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 

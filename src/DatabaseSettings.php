@@ -36,6 +36,8 @@ final readonly class DatabaseSettings implements SettingsContract
 
     public function bool(string $key, ?ScopeRef $scope = null): bool
     {
+        // A missing value uses the declared default. A null boolean default is
+        // not true, so this read returns false while all() still returns null.
         return $this->reader->value($key, $scope ?? ScopeRef::instance(), 'bool') === true;
     }
 

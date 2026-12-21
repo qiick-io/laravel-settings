@@ -134,6 +134,7 @@ final readonly class SettingsVerification
             throw new InvalidArgumentException('A settings JSON column has an invalid storage value.');
         }
 
-        return json_decode($raw, flags: JSON_THROW_ON_ERROR);
+        // Keep integers beyond PHP_INT_MAX as digit strings instead of rounding them to floats.
+        return json_decode($raw, flags: JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
     }
 }

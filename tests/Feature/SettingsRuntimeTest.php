@@ -10,13 +10,20 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Settings\Cache\SettingsGroupMemo;
+use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Contracts\SettingsActorResolverContract;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Database\SettingsTable;
+use Qiick\Settings\DatabaseSettings;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
+use Qiick\Settings\SettingsReader;
+use Qiick\Settings\SettingsWriter;
 use Qiick\Settings\SettingTypeMismatchException;
 use Qiick\Settings\StaleSettingException;
+use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Qiick\Settings\UndecryptableSettingException;
@@ -184,6 +191,97 @@ it('reports mismatched database values without including the stored value', func
         ->and($settings->bool('enabled'))->toBeFalse();
 });
 
+it('reads a stored empty JSON object as an empty array', function (): void {
+    DB::table('settings')->insert([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'modules',
+        'value' => '{}',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+    app()->forgetScopedInstances();
+    $settings = app(SettingsContract::class);
+
+    expect($settings->array('modules'))->toBe([])
+        ->and($settings->all('app')['modules'])->toBe([]);
+});
+
+it('reads a null boolean default as false from bool() and as null from all()', function (): void {
+    app()->instance('nullable-bool-schema', new ArraySettingsSchema([
+        Definition::bool('optional_flag'),
+    ]));
+    app()->tag('nullable-bool-schema', SettingsSchemaContract::class);
+    app()->forgetScopedInstances();
+    $settings = app(SettingsContract::class);
+
+    expect($settings->bool('optional_flag'))->toBeFalse()
+        ->and($settings->all('app')['optional_flag'])->toBeNull();
+
+    $settings->set(['optional_flag' => false]);
+
+    expect($settings->bool('optional_flag'))->toBeFalse()
+        ->and($settings->all('app')['optional_flag'])->toBeFalse();
+});
+
+it('returns null when an enum read is not an instance of the declared enum', function (): void {
+    $reader = new readonly class(app(DefinitionRegistry::class), app(SettingsGroupMemo::class), app(SettingsConfig::class), app(ExceptionHandler::class)) extends SettingsReader
+    {
+        public function value(string $key, ScopeRef $scope, string $type, ?string $enum = null): mixed
+        {
+            return 'required';
+        }
+    };
+    $settings = new DatabaseSettings(
+        $reader,
+        app(SettingsWriter::class),
+        app(SettingsTable::class),
+        app(SettingsGroupMemo::class),
+    );
+
+    expect($settings->enum('policy', RuntimePasswordPolicy::class))->toBeNull();
+});
+
+it('returns null when a JSON read is not an array', function (): void {
+    $reader = new readonly class(app(DefinitionRegistry::class), app(SettingsGroupMemo::class), app(SettingsConfig::class), app(ExceptionHandler::class)) extends SettingsReader
+    {
+        public function value(string $key, ScopeRef $scope, string $type, ?string $enum = null): mixed
+        {
+            return (object) ['unexpected' => true];
+        }
+    };
+    $settings = new DatabaseSettings(
+        $reader,
+        app(SettingsWriter::class),
+        app(SettingsTable::class),
+        app(SettingsGroupMemo::class),
+    );
+
+    expect($settings->array('modules'))->toBeNull();
+});
+
+it('treats a stored JSON number outside the finite float range as a type mismatch', function (): void {
+    DB::table('settings')->insert([
+        'scope' => 'instance',
+        'group' => 'app',
+        'key' => 'modules',
+        'value' => '{"count":1e400}',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+    $settings = app(SettingsContract::class);
+
+    expect($settings->array('modules'))->toBe(['one'])
+        ->and($settings->all('app')['modules'])->toBe(['one']);
+
+    $this->artisan('settings:verify')
+        ->expectsOutput('1 settings rows failed verification.')
+        ->assertExitCode(1);
+})->skip(
+    fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
+    'Only SQLite stores a JSON number beyond the float range verbatim.',
+);
+
 it('stores ciphertext and exposes only a presence flag for secret settings', function (): void {
     $settings = app(SettingsContract::class);
     $plaintext = 'synthetic database secret';
@@ -299,7 +397,7 @@ it('rejects a batch whose JSON or group revision cannot be stored', function ():
     $settings->set([]);
     expect($settings->revision('app'))->toBe(0);
     expect(fn () => $settings->set(['name' => 'first', 'modules' => [INF]]))
-        ->toThrow(InvalidArgumentException::class, 'cannot be encoded as JSON');
+        ->toThrow(InvalidArgumentException::class, 'does not match its declared type');
 
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'design', 'key' => 'footer', 'revision' => 2147483646, 'value' => '"previous"',
