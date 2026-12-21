@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -148,21 +149,17 @@ it('skips an undeclared organisation and still inherits the instance value', fun
     $inOrganisation = ScopeRef::userInOrganisation($this->user, SETTINGS_ORGANISATION);
 
     $settings->set(['brand' => 'instance brand']);
-    // Brand is not declared for organisation, so a planted organisation row must not win.
-    DB::table('settings')->insert([
-        'scope' => 'organisation',
-        'scope_id' => SETTINGS_ORGANISATION,
-        'organisation_id' => SETTINGS_ORGANISATION,
-        'group' => 'app',
-        'key' => 'brand',
-        'value' => '"organisation brand"',
-        'created_at' => '2026-12-01 00:00:00',
-        'updated_at' => '2026-12-01 00:00:00',
-    ]);
     app()->forgetScopedInstances();
     $settings = app(SettingsContract::class);
+    $groupScopes = [];
+    DB::listen(function (QueryExecuted $query) use (&$groupScopes): void {
+        if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'settings')) {
+            $groupScopes[] = $query->bindings[0] ?? null;
+        }
+    });
 
-    expect($settings->string('brand', $inOrganisation))->toBe('instance brand');
+    expect($settings->string('brand', $inOrganisation))->toBe('instance brand')
+        ->and($groupScopes)->toBe(['user', 'instance']);
 
     $settings->set(['brand' => 'user brand'], $inOrganisation);
 
