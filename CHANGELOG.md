@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-21
+
 ### Fixed
 
 - A JSON setting whose stored number is outside the finite float range now uses the declared default, reports `SettingTypeMismatchException`, and fails `settings:verify`. Previously the reader returned `INF` and verification still passed.
@@ -11,7 +13,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Upgrade notes
 
-- **From `1.0.0-rc.3`:** no public API change. A JSON setting stored as `{}` still reads as `[]`. `bool()` still returns `bool`: a null boolean default reads as `false` from `bool()` and as `null` from `all()`. A product still on `1.0.0-rc.1` that configures a custom `settings.columns.scope_id` must set `settings.migrations.load` to `false` before boot, because that check landed after rc.1. See [UPGRADING.md](UPGRADING.md#100-rc3-to-the-next-release).
+- **From `1.0.0-rc.3`:** no public API or schema change. Review out-of-range numbers that now use the default and fail verification. A JSON setting stored as `{}` still reads as `[]`. `bool()` still returns `bool`: a null boolean default reads as `false` from `bool()` and as `null` from `all()`. A product still on `1.0.0-rc.1` that configures a custom `settings.columns.scope_id` must set `settings.migrations.load` to `false` before boot, because that check landed after rc.1. See [UPGRADING.md](UPGRADING.md#100-rc3-to-100-rc4).
 
 ## [1.0.0-rc.3] - 2026-12-17
 
@@ -124,7 +126,8 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.4...develop
+[1.0.0-rc.4]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [0.1.0-beta.2]: https://github.com/qiick-io/laravel-settings/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/qiick-io/laravel-settings/compare/830363d05e59b6f113ea639bb4df1e5d9119461e...v0.1.0-beta.1
