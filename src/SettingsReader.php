@@ -49,13 +49,14 @@ readonly class SettingsReader
         }
 
         $row = $resolved['row'];
+        $storedValue = $row->decodedValue();
 
         try {
-            if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
+            if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($storedValue)) {
                 throw new UndecryptableSettingException('The settings secret has invalid storage.');
             }
 
-            $secret = Secret::fromCiphertext($row->value, $row->encryption, SecretEnvelope::associatedData($resolved['scope'], $definition->group(), $key));
+            $secret = Secret::fromCiphertext($storedValue, $row->encryption, SecretEnvelope::associatedData($resolved['scope'], $definition->group(), $key));
             $secret->reveal();
 
             return $secret;
@@ -84,9 +85,7 @@ readonly class SettingsReader
 
             if ($definition->isSecret()) {
                 if ($shouldIncludeSecretFlags) {
-                    $flags['has_'.$definition->key] = $row !== null
-                        && SecretEnvelope::isKnownMarker($row->encryption)
-                        && is_string($row->value);
+                    $flags['has_'.$definition->key] = $this->hasReadableSecret($row, $scope, $definition);
                 }
 
                 continue;
@@ -135,7 +134,7 @@ readonly class SettingsReader
 
             $row = $this->row($candidateScope, $definition);
 
-            if ($row !== null && $row->value !== null) {
+            if ($row !== null && $row->decodedValue() !== null) {
                 return ['row' => $row, 'scope' => $candidateScope];
             }
         }
@@ -165,12 +164,14 @@ readonly class SettingsReader
 
     private function typedValue(Definition $definition, #[SensitiveParameter] ?Setting $row): mixed
     {
-        if ($row === null || $row->value === null) {
+        $storedValue = $row?->decodedValue();
+
+        if ($row === null || $storedValue === null) {
             return $definition->defaultValue();
         }
 
         try {
-            $value = $definition->fromStoredValue($definition->upcast($row->value, $row->storedValueVersion()));
+            $value = $definition->fromStoredValue($definition->upcast($storedValue, $row->storedValueVersion()));
         } catch (SettingTypeMismatchException $exception) {
             $this->reporter->report($exception);
 
@@ -184,5 +185,27 @@ readonly class SettingsReader
         }
 
         return $value;
+    }
+
+    /** A presence flag is true only when this scope's secret decrypts. */
+    private function hasReadableSecret(#[SensitiveParameter] ?Setting $row, ScopeRef $scope, Definition $definition): bool
+    {
+        if ($row === null || ! SecretEnvelope::isKnownMarker($row->encryption)) {
+            return false;
+        }
+
+        $storedValue = $row->decodedValue();
+
+        if (! is_string($storedValue)) {
+            return false;
+        }
+
+        try {
+            SecretEnvelope::decrypt($row->encryption, $storedValue, SecretEnvelope::associatedData($scope, $definition->group(), $definition->key));
+
+            return true;
+        } catch (UndecryptableSettingException) {
+            return false;
+        }
     }
 }

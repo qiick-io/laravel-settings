@@ -96,6 +96,11 @@ final readonly class SettingsArchive
             throw new InvalidArgumentException('The settings archive file is unreadable.');
         }
 
+        // Editors on Windows often prefix UTF-8 files with a BOM; JSON itself has no BOM.
+        if (str_starts_with($contents, "\u{FEFF}")) {
+            $contents = substr($contents, 3);
+        }
+
         try {
             $document = json_decode($contents, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException) {

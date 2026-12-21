@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +72,20 @@ it('verifies declared rows, encrypted values and cleared secrets', function (): 
         ->doesntExpectOutputToContain('failed verification')
         ->doesntExpectOutputToContain('without row binding')
         ->assertSuccessful();
+});
+
+it('verifies stored rows when a host Json decoder rewrites model attributes', function (): void {
+    app(SettingsContract::class)->set(['name' => 'plain setting', 'token' => 'synthetic secret']);
+
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        $this->artisan('settings:verify')
+            ->expectsOutput('Verified 2 settings rows.')
+            ->assertSuccessful();
+    } finally {
+        Json::decodeUsing(null);
+    }
 });
 
 it('flags even one readable unbound v2 secret and points to re-encryption', function (): void {

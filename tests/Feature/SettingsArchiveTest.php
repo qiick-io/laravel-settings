@@ -182,6 +182,20 @@ it('accepts the highest stored value version the column allows', function (): vo
     }
 });
 
+it('accepts a UTF-8 BOM on import', function (): void {
+    $file = settingsArchiveFile("\xEF\xBB\xBF".json_encode(['version' => 2, 'settings' => [
+        settingsArchiveRow(['key' => 'layout', 'value' => []]),
+    ]], JSON_THROW_ON_ERROR));
+
+    try {
+        $this->artisan('settings:import', ['file' => $file, '--dry-run' => true])
+            ->expectsOutput('Validated 1 settings rows.')
+            ->assertSuccessful();
+    } finally {
+        unlink($file);
+    }
+});
+
 it('validates a dry run and refuses to overwrite an existing settings table', function (): void {
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'already present']);

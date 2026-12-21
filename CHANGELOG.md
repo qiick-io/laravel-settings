@@ -7,6 +7,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 ### Fixed
 
 - `settings.migrations.load` now treats the environment strings `0` and `1` as booleans. Laravel's `env()` leaves those values as strings, so boot and `settings:check` previously failed with `settings.migrations.load must be a boolean.`
+- Typed reads, `secret()`, `settings:verify` and `settings:reencrypt` decode stored JSON with the package decoder, so a host `Json::decodeUsing()` callback cannot rewrite those reads.
+- `forEdit()` reports `has_<secret>` only when that scope's ciphertext decrypts. Copied v3 ciphertext no longer looks present.
+- `settings:import` accepts a UTF-8 BOM at the start of the archive file.
 
 ## [1.0.0-rc.4] - 2026-12-21
 

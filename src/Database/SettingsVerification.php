@@ -77,7 +77,7 @@ final readonly class SettingsVerification
 
             try {
                 // A row newer than its definition, or one the upcaster cannot read, is invalid.
-                $currentValue = $definition->upcast($row->value, $row->storedValueVersion());
+                $currentValue = $definition->upcast($row->decodedValue(), $row->storedValueVersion());
             } catch (SettingTypeMismatchException) {
                 return false;
             }

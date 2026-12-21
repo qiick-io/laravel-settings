@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
@@ -323,6 +324,32 @@ it('stores ciphertext and exposes only a presence flag for secret settings', fun
     expect($settings->secret('token'))->toBeNull()
         ->and($settings->forEdit('app')['has_token'])->toBeFalse()
         ->and(DB::table('settings')->where('key', 'token')->first()->encryption)->toBeNull();
+});
+
+it('reads typed values and secrets when a host Json decoder rewrites model attributes', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set([
+        'name' => 'host-safe name',
+        'limit' => 0,
+        'modules' => ['two' => false],
+        'token' => 'synthetic host-safe secret',
+    ]);
+
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        app()->forgetScopedInstances();
+        $settings = app(SettingsContract::class);
+
+        expect($settings->string('name'))->toBe('host-safe name')
+            ->and($settings->int('limit'))->toBe(0)
+            ->and($settings->array('modules'))->toBe(['two' => false])
+            ->and($settings->secret('token')?->reveal())->toBe('synthetic host-safe secret')
+            ->and($settings->forEdit('app')['has_token'])->toBeTrue();
+    } finally {
+        Json::decodeUsing(null);
+        app()->forgetScopedInstances();
+    }
 });
 
 it('fails closed when a stored secret is corrupt or plaintext', function (?string $encryption, string $value): void {

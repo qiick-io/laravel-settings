@@ -42,6 +42,28 @@ final class Setting extends Model
         return is_numeric($version) ? (int) $version : 1;
     }
 
+    /**
+     * Decode stored JSON with the package decoder.
+     *
+     * The Eloquent `json` cast follows a host `Json::decodeUsing()` callback.
+     * Typed reads, secrets, verification and re-encryption must keep reading
+     * the stored document even when that callback rewrites other models.
+     */
+    public function decodedValue(): mixed
+    {
+        $raw = $this->getRawOriginal('value');
+
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        if (! is_string($raw)) {
+            return $raw;
+        }
+
+        return json_decode($raw, true);
+    }
+
     /** Database timestamps are stored without a timezone and always represent UTC. */
     protected function asDateTime($value): DateTimeInterface
     {
