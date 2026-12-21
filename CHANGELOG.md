@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed
+
+- `settings.migrations.load` now treats the environment strings `0` and `1` as booleans. Laravel's `env()` leaves those values as strings, so boot and `settings:check` previously failed with `settings.migrations.load must be a boolean.`
+
 ## [1.0.0-rc.4] - 2026-12-21
 
 ### Fixed

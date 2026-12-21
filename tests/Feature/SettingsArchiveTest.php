@@ -30,6 +30,7 @@ beforeEach(function (): void {
         Definition::string('name')->default('fallback')->scopes('instance', 'user', 'project'),
         Definition::string('token')->scopes('instance', 'organisation')->secret(),
         Definition::float('ratio')->in('display'),
+        Definition::json('layout')->scopes('instance')->version(32767, fn (mixed $value, int $storedVersion): mixed => $value),
     ]));
     app()->tag('archive-settings-schema', SettingsSchemaContract::class);
 });
@@ -162,6 +163,20 @@ it('restores a shared v2 envelope in two organisation settings', function (): vo
         expect($settings->secret('token', $first)?->reveal())->toBe('synthetic shared setting')
             ->and($settings->secret('token', $other)?->reveal())->toBe('synthetic shared setting')
             ->and(DB::table('settings')->where('encryption', 'v3:aes-256-cbc:'.$keyId)->count())->toBe(2);
+    } finally {
+        unlink($file);
+    }
+});
+
+it('accepts the highest stored value version the column allows', function (): void {
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [
+        settingsArchiveRow(['key' => 'layout', 'value' => [], 'value_version' => 32767]),
+    ]]);
+
+    try {
+        $this->artisan('settings:import', ['file' => $file, '--dry-run' => true])
+            ->expectsOutput('Validated 1 settings rows.')
+            ->assertSuccessful();
     } finally {
         unlink($file);
     }

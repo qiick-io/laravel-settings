@@ -43,6 +43,7 @@ enum RuntimePasswordPolicy: string implements JsonSerializable
 
 enum RuntimeIntegerPolicy: int
 {
+    case Optional = 0;
     case Required = 1;
 }
 
@@ -85,6 +86,20 @@ it('round-trips the declared scalar, array and enum types', function (): void {
         ->and($settings->array('modules'))->toBe(['two' => false])
         ->and($settings->enum('policy', RuntimePasswordPolicy::class))->toBe(RuntimePasswordPolicy::Required)
         ->and(json_decode(DB::table('settings')->where('key', 'policy')->value('value'), true))->toBe('required');
+});
+
+it('round-trips an integer-backed enum', function (): void {
+    app()->instance('runtime-integer-schema', new ArraySettingsSchema([
+        Definition::enum('int_policy', RuntimeIntegerPolicy::class)->default(RuntimeIntegerPolicy::Required),
+    ]));
+    app()->tag('runtime-integer-schema', SettingsSchemaContract::class);
+    app()->forgetScopedInstances();
+
+    $settings = app(SettingsContract::class);
+    $settings->set(['int_policy' => RuntimeIntegerPolicy::Optional]);
+
+    expect($settings->enum('int_policy', RuntimeIntegerPolicy::class))->toBe(RuntimeIntegerPolicy::Optional)
+        ->and(json_decode(DB::table('settings')->where('key', 'int_policy')->value('value'), true))->toBe(0);
 });
 
 it('preserves JSON list order and exposes the engine’s object key order', function (): void {

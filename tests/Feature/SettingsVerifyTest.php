@@ -31,6 +31,37 @@ beforeEach(function (): void {
     app()->tag('verification-settings-schema', SettingsSchemaContract::class);
 });
 
+it('verifies secrets encrypted with a previous application key', function (): void {
+    $previousKey = config('app.key');
+    app(SettingsContract::class)->set(['token' => 'synthetic previous-key secret']);
+    config([
+        'app.key' => 'base64:'.base64_encode(random_bytes(32)),
+        'app.previous_keys' => [$previousKey],
+    ]);
+    app()->forgetInstance('encrypter');
+
+    $this->artisan('settings:verify')
+        ->expectsOutput('Verified 1 settings rows.')
+        ->doesntExpectOutputToContain('failed verification')
+        ->assertSuccessful();
+});
+
+it('fails verification when an instance-only key is stored on a user scope', function (): void {
+    DB::table('settings')->insert([
+        'scope' => 'user',
+        'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b',
+        'group' => 'app',
+        'key' => 'name',
+        'value' => '"plain"',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    $this->artisan('settings:verify')
+        ->expectsOutput('1 settings rows failed verification.')
+        ->assertExitCode(1);
+});
+
 it('verifies declared rows, encrypted values and cleared secrets', function (): void {
     $settings = app(SettingsContract::class);
     $settings->set(['name' => 'plain setting', 'token' => 'synthetic secret', 'secondary' => null, 'policy' => VerifiedSettingsPolicy::Required]);
