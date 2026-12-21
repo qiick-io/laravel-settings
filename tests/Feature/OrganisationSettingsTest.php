@@ -148,6 +148,19 @@ it('skips an undeclared organisation and still inherits the instance value', fun
     $inOrganisation = ScopeRef::userInOrganisation($this->user, SETTINGS_ORGANISATION);
 
     $settings->set(['brand' => 'instance brand']);
+    // Brand is not declared for organisation, so a planted organisation row must not win.
+    DB::table('settings')->insert([
+        'scope' => 'organisation',
+        'scope_id' => SETTINGS_ORGANISATION,
+        'organisation_id' => SETTINGS_ORGANISATION,
+        'group' => 'app',
+        'key' => 'brand',
+        'value' => '"organisation brand"',
+        'created_at' => '2026-12-01 00:00:00',
+        'updated_at' => '2026-12-01 00:00:00',
+    ]);
+    app()->forgetScopedInstances();
+    $settings = app(SettingsContract::class);
 
     expect($settings->string('brand', $inOrganisation))->toBe('instance brand');
 

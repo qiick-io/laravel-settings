@@ -12,6 +12,7 @@ use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
+use Throwable;
 
 /** @internal Resolves stored values and defaults without exposing secret settings. */
 readonly class SettingsReader
@@ -204,7 +205,8 @@ readonly class SettingsReader
             SecretEnvelope::decrypt($row->encryption, $storedValue, SecretEnvelope::associatedData($scope, $definition->group(), $definition->key));
 
             return true;
-        } catch (UndecryptableSettingException) {
+        } catch (Throwable) {
+            // A missing APP_KEY must not hide the rest of the edit payload.
             return false;
         }
     }

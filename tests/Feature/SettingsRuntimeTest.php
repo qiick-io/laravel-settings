@@ -341,15 +341,33 @@ it('reads typed values and secrets when a host Json decoder rewrites model attri
         app()->forgetScopedInstances();
         $settings = app(SettingsContract::class);
 
+        $memo = app(SettingsGroupMemo::class);
+        $memoizedRows = $memo->rows(ScopeRef::instance(), 'app');
+
         expect($settings->string('name'))->toBe('host-safe name')
             ->and($settings->int('limit'))->toBe(0)
             ->and($settings->array('modules'))->toBe(['two' => false])
             ->and($settings->secret('token')?->reveal())->toBe('synthetic host-safe secret')
-            ->and($settings->forEdit('app')['has_token'])->toBeTrue();
+            ->and($settings->forEdit('app')['has_token'])->toBeTrue()
+            ->and($memo->rows(ScopeRef::instance(), 'app'))->toBe($memoizedRows)
+            ->and($settings->string('name'))->toBe('host-safe name');
     } finally {
         Json::decodeUsing(null);
         app()->forgetScopedInstances();
     }
+});
+
+it('returns the edit payload when the host encrypter cannot be resolved', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'editable', 'token' => 'synthetic secret']);
+    config(['app.key' => null]);
+    app()->forgetInstance('encrypter');
+    app()->forgetScopedInstances();
+
+    $edit = app(SettingsContract::class)->forEdit('app');
+
+    expect($edit['name'])->toBe('editable')
+        ->and($edit['has_token'])->toBeFalse();
 });
 
 it('fails closed when a stored secret is corrupt or plaintext', function (?string $encryption, string $value): void {
