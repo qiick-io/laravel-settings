@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
@@ -43,6 +44,7 @@ enum RuntimePasswordPolicy: string implements JsonSerializable
 
 enum RuntimeIntegerPolicy: int
 {
+    case Optional = 0;
     case Required = 1;
 }
 
@@ -85,6 +87,20 @@ it('round-trips the declared scalar, array and enum types', function (): void {
         ->and($settings->array('modules'))->toBe(['two' => false])
         ->and($settings->enum('policy', RuntimePasswordPolicy::class))->toBe(RuntimePasswordPolicy::Required)
         ->and(json_decode(DB::table('settings')->where('key', 'policy')->value('value'), true))->toBe('required');
+});
+
+it('round-trips an integer-backed enum', function (): void {
+    app()->instance('runtime-integer-schema', new ArraySettingsSchema([
+        Definition::enum('int_policy', RuntimeIntegerPolicy::class)->default(RuntimeIntegerPolicy::Required),
+    ]));
+    app()->tag('runtime-integer-schema', SettingsSchemaContract::class);
+    app()->forgetScopedInstances();
+
+    $settings = app(SettingsContract::class);
+    $settings->set(['int_policy' => RuntimeIntegerPolicy::Optional]);
+
+    expect($settings->enum('int_policy', RuntimeIntegerPolicy::class))->toBe(RuntimeIntegerPolicy::Optional)
+        ->and(json_decode(DB::table('settings')->where('key', 'int_policy')->value('value'), true))->toBe(0);
 });
 
 it('preserves JSON list order and exposes the engine’s object key order', function (): void {
@@ -308,6 +324,50 @@ it('stores ciphertext and exposes only a presence flag for secret settings', fun
     expect($settings->secret('token'))->toBeNull()
         ->and($settings->forEdit('app')['has_token'])->toBeFalse()
         ->and(DB::table('settings')->where('key', 'token')->first()->encryption)->toBeNull();
+});
+
+it('reads typed values and secrets when a host Json decoder rewrites model attributes', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set([
+        'name' => 'host-safe name',
+        'limit' => 0,
+        'modules' => ['two' => false],
+        'token' => 'synthetic host-safe secret',
+    ]);
+
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        app()->forgetScopedInstances();
+        $settings = app(SettingsContract::class);
+
+        $memo = app(SettingsGroupMemo::class);
+        $memoizedRows = $memo->rows(ScopeRef::instance(), 'app');
+
+        expect($settings->string('name'))->toBe('host-safe name')
+            ->and($settings->int('limit'))->toBe(0)
+            ->and($settings->array('modules'))->toBe(['two' => false])
+            ->and($settings->secret('token')?->reveal())->toBe('synthetic host-safe secret')
+            ->and($settings->forEdit('app')['has_token'])->toBeTrue()
+            ->and($memo->rows(ScopeRef::instance(), 'app'))->toBe($memoizedRows)
+            ->and($settings->string('name'))->toBe('host-safe name');
+    } finally {
+        Json::decodeUsing(null);
+        app()->forgetScopedInstances();
+    }
+});
+
+it('returns the edit payload when the host encrypter cannot be resolved', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'editable', 'token' => 'synthetic secret']);
+    config(['app.key' => null]);
+    app()->forgetInstance('encrypter');
+    app()->forgetScopedInstances();
+
+    $edit = app(SettingsContract::class)->forEdit('app');
+
+    expect($edit['name'])->toBe('editable')
+        ->and($edit['has_token'])->toBeFalse();
 });
 
 it('fails closed when a stored secret is corrupt or plaintext', function (?string $encryption, string $value): void {

@@ -58,6 +58,38 @@ it('reads an empty stored JSON value as null', function (): void {
     expect($setting->value)->toBeNull();
 });
 
+it('decodes stored JSON with the package decoder even when a host decoder rewrites casts', function (): void {
+    $setting = new Setting;
+    $setting->setRawAttributes(['value' => '{"modules":true}'], sync: true);
+
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        expect($setting->decodedValue())->toBe(['modules' => true])
+            ->and($setting->value)->toBe(['decoded_by' => 'host']);
+    } finally {
+        Json::decodeUsing(null);
+    }
+});
+
+it('reads a missing or empty stored JSON document as null from the package decoder', function (mixed $rawValue): void {
+    $setting = new Setting;
+    $setting->setRawAttributes(['value' => $rawValue], sync: true);
+
+    expect($setting->decodedValue())->toBeNull();
+})->with([
+    'missing' => [null],
+    'empty' => [''],
+]);
+
+it('returns a non-string raw JSON value unchanged from the package decoder', function (): void {
+    $alreadyDecoded = ['modules' => true];
+    $setting = new Setting;
+    $setting->setRawAttributes(['value' => $alreadyDecoded], sync: true);
+
+    expect($setting->decodedValue())->toBe($alreadyDecoded);
+});
+
 it('stores angle brackets without hex-escaping them', function (): void {
     $setting = new Setting;
     $setting->forceFill([

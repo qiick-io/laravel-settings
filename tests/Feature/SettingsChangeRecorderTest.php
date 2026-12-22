@@ -48,6 +48,7 @@ beforeEach(function (): void {
     app()->instance('recorder-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->scopes('instance', 'user'),
         Definition::int('limit')->scopes('instance', 'user'),
+        Definition::json('modules')->default([]),
         Definition::string('token')->scopes('instance', 'user')->secret(),
     ]));
     app()->tag('recorder-settings-schema', SettingsSchemaContract::class);
@@ -113,6 +114,18 @@ it('records a clear on an absent key and advances revisions for repeated writes'
         ['cleared', null, null, 5],
     ])
         ->and(DB::table('settings')->count())->toBe(1);
+});
+
+it('records JSON object values as arrays', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['modules' => ['one' => true]]);
+    $settings->set(['modules' => ['two' => false]]);
+
+    $changes = array_column($this->recorder->records, 'change');
+
+    expect($changes[0]->newValue)->toBe(['one' => true])
+        ->and($changes[1]->oldValue)->toBe(['one' => true])
+        ->and($changes[1]->newValue)->toBe(['two' => false]);
 });
 
 it('records the committed value even when an InnoDB transaction already holds an older snapshot', function (bool $hasExistingRow): void {

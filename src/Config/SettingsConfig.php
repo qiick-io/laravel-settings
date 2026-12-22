@@ -25,6 +25,18 @@ final readonly class SettingsConfig
 
     public function shouldLoadMigrations(): bool
     {
+        $value = $this->config->get('settings.migrations.load', self::DEFAULT_MIGRATION_LOADING);
+
+        // Laravel's env() casts true/false, but leaves 0 and 1 as strings. Operators
+        // commonly write those in .env, and a published copy still calls env() itself.
+        if ($value === '0') {
+            return false;
+        }
+
+        if ($value === '1') {
+            return true;
+        }
+
         return $this->bool('settings.migrations.load', self::DEFAULT_MIGRATION_LOADING);
     }
 

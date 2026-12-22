@@ -221,6 +221,24 @@ it('reads the migration option from SETTINGS_MIGRATIONS_LOAD', function (): void
     expect($shippedConfig['migrations']['load'])->toBeFalse();
 });
 
+it('treats SETTINGS_MIGRATIONS_LOAD 0 and 1 as booleans', function (string $environmentValue, bool $shouldLoadMigrations): void {
+    putenv('SETTINGS_MIGRATIONS_LOAD='.$environmentValue);
+
+    try {
+        $shippedConfig = require dirname(__DIR__, 2).'/config/settings.php';
+    } finally {
+        putenv('SETTINGS_MIGRATIONS_LOAD');
+    }
+
+    config(['settings.migrations.load' => $shippedConfig['migrations']['load']]);
+
+    expect($shippedConfig['migrations']['load'])->toBe($environmentValue)
+        ->and($this->app->make(SettingsConfig::class)->shouldLoadMigrations())->toBe($shouldLoadMigrations);
+})->with([
+    'zero' => ['0', false],
+    'one' => ['1', true],
+]);
+
 it('applies SETTINGS_MIGRATIONS_LOAD to an older published config with an empty migrations section', function (): void {
     putenv('SETTINGS_MIGRATIONS_LOAD=false');
     config(['settings' => ['migrations' => [], 'columns' => 'not an array']]);

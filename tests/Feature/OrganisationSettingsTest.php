@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,7 @@ beforeEach(function (): void {
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
     app()->instance('organisation-settings-schema', new ArraySettingsSchema([
         Definition::string('theme')->scopes('instance', 'organisation', 'user')->default('light')->inherits(),
+        Definition::string('brand')->scopes('instance', 'user')->default('instance-brand')->inherits(),
         Definition::string('nickname')->scopes('instance', 'user')->default('none'),
         Definition::string('locale')->scopes('user')->default('en')->inherits(),
         Definition::string('api_token')->scopes('instance', 'organisation', 'user')->secret()->inherits(),
@@ -142,6 +144,28 @@ it('inherits from the organisation, then the instance, then the default, only wh
     expect($settings->string('locale', $inOrganisation))->toBe('en');
 });
 
+it('skips an undeclared organisation and still inherits the instance value', function (): void {
+    $settings = app(SettingsContract::class);
+    $inOrganisation = ScopeRef::userInOrganisation($this->user, SETTINGS_ORGANISATION);
+
+    $settings->set(['brand' => 'instance brand']);
+    app()->forgetScopedInstances();
+    $settings = app(SettingsContract::class);
+    $groupScopes = [];
+    DB::listen(function (QueryExecuted $query) use (&$groupScopes): void {
+        if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'settings')) {
+            $groupScopes[] = $query->bindings[0] ?? null;
+        }
+    });
+
+    expect($settings->string('brand', $inOrganisation))->toBe('instance brand')
+        ->and($groupScopes)->toBe(['user', 'instance']);
+
+    $settings->set(['brand' => 'user brand'], $inOrganisation);
+
+    expect($settings->string('brand', $inOrganisation))->toBe('user brand');
+});
+
 it('inherits a secret from the organisation', function (): void {
     $settings = app(SettingsContract::class);
     $settings->set(['api_token' => 'synthetic organisation token'], ScopeRef::organisation(SETTINGS_ORGANISATION));
@@ -162,6 +186,17 @@ it('stores the value version and upcasts older rows on read', function (): void 
     DB::table('settings')->update(['value' => '4', 'value_version' => 1]);
     app()->forgetScopedInstances();
     expect(app(SettingsContract::class)->array('layout', $scope))->toBe(['columns' => 4]);
+});
+
+it('writes the current value version again after an older row is rewritten', function (): void {
+    $settings = app(SettingsContract::class);
+    $scope = ScopeRef::user($this->user);
+    $settings->set(['layout' => ['columns' => 3]], $scope);
+    DB::table('settings')->update(['value_version' => 1]);
+    $settings->set(['layout' => ['columns' => 5]], $scope);
+
+    expect(DB::table('settings')->value('value_version'))->toEqual(2)
+        ->and($settings->array('layout', $scope))->toBe(['columns' => 5]);
 });
 
 it('reads the default and reports a row newer than its definition', function (): void {

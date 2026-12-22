@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -87,6 +88,20 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     $this->artisan('settings:reencrypt')
         ->expectsOutput('Re-encrypted 0 settings rows.')
         ->assertSuccessful();
+});
+
+it('reads current ciphertext when a host Json decoder rewrites model attributes', function (): void {
+    app(SettingsContract::class)->set(['token' => 'synthetic secret']);
+
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        $this->artisan('settings:reencrypt', ['--dry-run' => true])
+            ->expectsOutput('0 settings rows need re-encryption.')
+            ->assertSuccessful();
+    } finally {
+        Json::decodeUsing(null);
+    }
 });
 
 it('reports invalid stored ciphertext without printing or changing it', function (string $value): void {
