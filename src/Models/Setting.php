@@ -53,8 +53,10 @@ final class Setting extends Model
     {
         $raw = $this->getRawOriginal('value');
 
-        if ($raw === null || $raw === '') {
-            return null;
+        // Null still returns from the non-string branch, and json_decode('', true)
+        // is null, so these mutants leave the decoded result unchanged.
+        if ($raw === null || $raw === '') { // @pest-mutate-ignore: BooleanOrToBooleanAnd,EmptyStringToNotEmpty
+            return null; // @pest-mutate-ignore: RemoveEarlyReturn
         }
 
         if (! is_string($raw)) {
