@@ -14,7 +14,7 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
-> **Pre-release.** `1.0.0-rc.4` is the current release candidate on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
+> **Pre-release.** `1.0.0-rc.5` is the current release candidate on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
 
 ## What it is / who it is for / not for
 
