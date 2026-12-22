@@ -125,7 +125,7 @@ The action accepts an organisation UUID in either case and returns the number of
 
 Publish `config/settings.php` with the `settings-config` tag.
 
-- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`.
+- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`. The environment strings `0` and `1` are accepted as `false` and `true`.
 
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage both settings tables.

@@ -103,13 +103,15 @@ final class SettingsGroupMemo
 
     private function isCiphertext(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $group): bool
     {
-        if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
+        $storedValue = $row->decodedValue();
+
+        if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($storedValue)) {
             return false;
         }
 
         try {
             // A marker alone does not prove that the stored value is ciphertext.
-            SecretEnvelope::decrypt($row->encryption, $row->value, SecretEnvelope::associatedData($scope, $group, $row->key));
+            SecretEnvelope::decrypt($row->encryption, $storedValue, SecretEnvelope::associatedData($scope, $group, $row->key));
         } catch (Throwable) {
             return false;
         }

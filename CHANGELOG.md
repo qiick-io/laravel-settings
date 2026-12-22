@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-22
+
+### Fixed
+
+- `settings.migrations.load` now treats the environment strings `0` and `1` as booleans. Laravel's `env()` leaves those values as strings, so boot and `settings:check` previously failed with `settings.migrations.load must be a boolean.`
+- Typed reads, `secret()`, `settings:verify` and `settings:reencrypt` decode stored JSON with the package decoder, so a host `Json::decodeUsing()` callback cannot rewrite those reads.
+- `forEdit()` reports `has_<secret>` only when that scope's ciphertext decrypts. Copied v3 ciphertext no longer looks present. A missing `APP_KEY` keeps the rest of the edit payload and reports the secret as absent.
+- `settings:import` accepts a UTF-8 BOM at the start of the archive file.
+
+### Upgrade notes
+
+- **From `1.0.0-rc.4`:** no public API or schema change. `SETTINGS_MIGRATIONS_LOAD` of `0` or `1` now boots. Secret presence in `forEdit()` requires a successful decrypt. Host JSON decoder callbacks no longer rewrite typed reads, verification or re-encryption. See [UPGRADING.md](UPGRADING.md#100-rc4-to-100-rc5).
+
 ## [1.0.0-rc.4] - 2026-12-21
 
 ### Fixed
@@ -126,7 +139,8 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.4...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.5...develop
+[1.0.0-rc.5]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [0.1.0-beta.2]: https://github.com/qiick-io/laravel-settings/compare/v0.1.0-beta.1...v0.1.0-beta.2

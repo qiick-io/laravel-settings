@@ -91,7 +91,7 @@ final readonly class SettingsKeyRotation
     /** @return array{status: 'current'|'eligible'|'unreadable', encrypted: array{encryption: string, ciphertext: string}|null} */
     private function replacement(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $currentMarker, bool $isDryRun): array
     {
-        $value = $row->value;
+        $value = $row->decodedValue();
 
         if (! is_string($value)) {
             return ['status' => 'unreadable', 'encrypted' => null];

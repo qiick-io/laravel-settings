@@ -4,6 +4,18 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.4 to 1.0.0-rc.5
+
+Run `composer update qiick/laravel-settings`. There is no schema or migration change.
+
+**Environment booleans.** `SETTINGS_MIGRATIONS_LOAD` of `0` or `1` is accepted as `false` or `true`. Laravel's `env()` leaves those strings uncast; boot and `settings:check` previously failed with `settings.migrations.load must be a boolean.`
+
+**JSON decoder.** Typed reads, `secret()`, `settings:verify` and `settings:reencrypt` decode stored JSON with the package decoder. A host `Json::decodeUsing()` callback cannot rewrite those reads.
+
+**Secret presence.** `forEdit()` reports `has_<secret>` only when that scope's ciphertext decrypts. Copied v3 ciphertext no longer looks present. A missing `APP_KEY` keeps the rest of the edit payload and reports the secret as absent.
+
+**Archive BOM.** `settings:import` accepts a UTF-8 BOM at the start of the archive file.
+
 ## 1.0.0-rc.3 to 1.0.0-rc.4
 
 Run `composer update qiick/laravel-settings`. There is no schema or migration change.
