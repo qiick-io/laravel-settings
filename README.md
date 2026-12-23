@@ -9,12 +9,13 @@
 # qiick/laravel-settings
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/qiick-io/laravel-settings/badge)](https://scorecard.dev/viewer/?uri=github.com/qiick-io/laravel-settings)
+[![Packagist](https://img.shields.io/packagist/v/qiick/laravel-settings?include_prereleases)](https://packagist.org/packages/qiick/laravel-settings)
 
 PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Actions and JavaScript/TypeScript.
 
 Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
-> **Pre-release.** `1.0.0-rc.5` is the current release candidate on Packagist for qiick products. Public APIs and the storage schema can change before 1.0.0. See the [upgrade guide](UPGRADING.md) before adopting it in a product with existing settings.
+> **Pre-release.** Public APIs and the storage schema can change before 1.0.0. See [CHANGELOG.md](./CHANGELOG.md) and [UPGRADING.md](UPGRADING.md).
 
 ## What it is / who it is for / not for
 
@@ -30,10 +31,10 @@ PHP 8.4 or later in the 8.x series, and Laravel 12 or 13.
 
 ## Installation
 
-Install the beta from Packagist in your Laravel application.
+Install the release candidate from Packagist in your Laravel application.
 
 ```bash
-composer require qiick/laravel-settings:^1.0@RC
+composer require qiick/laravel-settings:^1.0@rc
 ```
 
 In an application with Laravel Boost, run `php artisan boost:install` and select the package when prompted to install its [guidelines](resources/boost/guidelines/core.blade.php) and [setting declaration skill](resources/boost/skills/qiick-settings-add-setting/SKILL.md).
