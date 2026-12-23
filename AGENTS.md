@@ -68,4 +68,5 @@ If an Instituta MCP server is configured, start every task with `instituta_conte
 Scoped, typed settings and encrypted secrets for Laravel 12–13 on PHP 8.4 and later. The development stack uses Testbench, Pest, Pint and PHPStan at level `max`. Local tests default to in-memory SQLite.
 
 - Run a focused test with `composer test -- --filter=<name>`. The local gate is `composer test`, `composer lint`, `composer analyse` and the mutation command described in the linked topic.
+- For a user-visible change, add a fragment `changelog.d/<pr-or-branch-slug>.md` (see [`changelog.d/README.md`](changelog.d/README.md)). Never add entries to `CHANGELOG.md`.
 - Read [docs/agents/laravel-settings.md](docs/agents/laravel-settings.md) before changing settings definitions, scopes, secrets, revisions, history, storage, erasure or tests.
