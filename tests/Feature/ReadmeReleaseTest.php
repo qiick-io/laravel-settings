@@ -8,5 +8,7 @@ it('names the current release line', function (): void {
     $readme = (string) file_get_contents(dirname(__DIR__, 2).'/README.md');
 
     expect($matches[1] ?? null)->not->toBeNull()
-        ->and($readme)->toContain($matches[1]);
+        ->and($readme)->toContain('https://img.shields.io/packagist/v/qiick/laravel-settings?include_prereleases')
+        ->and($readme)->toContain('composer require qiick/laravel-settings:^1.0@rc')
+        ->and($readme)->not->toContain($matches[1]);
 });
