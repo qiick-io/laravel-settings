@@ -6,6 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Changed
 
+- README and install docs no longer name the current release candidate. Install the release candidate with `qiick/laravel-settings:^1.0@rc` until `1.0.0`. The Packagist badge includes prereleases. The README release test checks that badge and constraint.
 - `conventions.adopted` drops F38 until `SECURITY.md` records the 2028-03-17 support date at the 1.0.0 tag. F43 stays unlisted until the full Contributor Covenant text and the OpenSSF Best Practices badge are done.
 
 ## [1.0.0-rc.5] - 2026-12-22
