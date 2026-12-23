@@ -115,7 +115,8 @@ it('uses dateTime with no database default for every date column on every engine
         return $default === null || (is_string($default) && strcasecmp($default, 'NULL') === 0);
     };
 
-    foreach (Schema::getTableListing() as $table) {
+    // A null schema makes Laravel list every MySQL database the user can see.
+    foreach (Schema::getTableListing(schema: Schema::getCurrentSchemaName(), schemaQualified: false) as $table) {
         foreach (Schema::getColumns($table) as $column) {
             $name = (string) ($column['name'] ?? '');
 
