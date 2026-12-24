@@ -44,6 +44,12 @@ final class SettingsWriteLock
 
     public function acquireAll(Connection $connection): void
     {
+        if ($connection->getDriverName() === 'pgsql') {
+            // Waits for running writers before the transaction takes its snapshot. Above READ COMMITTED, a
+            // bucket another writer updates after the snapshot would fail this transaction.
+            $connection->statement('LOCK TABLE '.$connection->getQueryGrammar()->wrapTable(self::TABLE).' IN EXCLUSIVE MODE');
+        }
+
         $this->lockBuckets($connection, range(0, self::MAX_BUCKET_ID));
     }
 
