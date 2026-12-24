@@ -44,7 +44,7 @@ final class SettingsGroupMemo
 
         $now = Date::now()->getTimestamp();
 
-        if (! $isInTransaction && isset($this->groups[$identity][$groupKey]) && $this->isFresh($this->readTimes[$identity][$groupKey] ?? 0, $now)) {
+        if (! $isInTransaction && isset($this->groups[$identity][$groupKey]) && $this->isFresh($this->readTimes[$identity][$groupKey], $now)) {
             return $this->groups[$identity][$groupKey];
         }
 
