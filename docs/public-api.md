@@ -39,9 +39,11 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 `SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` returns `null`. `array()` returns `array|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
-`SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. The call also drops the memo of that group in that scope, so the next read comes from the database. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
+`SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
+
+`revision()` also drops the memo of that group in that scope, so the next read comes from the database.
 
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
