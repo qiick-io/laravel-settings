@@ -4,19 +4,6 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
-## Legacy secrets
-
-Secrets in the `v2` and `laravel-v1` formats are refused from 1.0.0 on. They are encrypted with the plain `APP_KEY`, like every other value the application encrypts, so the package cannot tell a stored settings secret from a value that was copied into the row. Only betas and stores that a product adopted hold these formats: every release candidate writes `v3`.
-
-Before the upgrade, run `php artisan settings:verify`. If it reports secrets without row binding, you can run `php artisan settings:reencrypt` on the old version and skip the steps below. After the upgrade, `settings:verify` reports such rows as refused. To upgrade them:
-
-1. Check that you expect each row. Compare `SELECT scope, scope_id, "group", "key", updated_at FROM settings WHERE encryption = 'laravel-v1' OR encryption LIKE 'v2:%'` (use backticks on MySQL and MariaDB) with the secrets you stored before the upgrade. Treat an unexpected row as tampering and enter that secret again.
-2. Set `SETTINGS_ACCEPT_LEGACY_SECRETS=true` and rebuild the configuration cache.
-3. Run `php artisan settings:reencrypt --dry-run`, then `php artisan settings:reencrypt`.
-4. Remove the variable, rebuild the configuration cache and run `php artisan settings:verify`.
-
-The same steps apply before importing an archive that holds legacy secrets.
-
 ## 1.0.0-rc.4 to 1.0.0-rc.5
 
 Run `composer update qiick/laravel-settings`. There is no schema or migration change.
@@ -87,6 +74,19 @@ an AES-256 cipher because the key lengths differ.
 
 If the product owns populated tables, keep the data and follow the
 [product-owned migration steps](#adopting-settings-in-externa-1x).
+
+## Legacy secrets
+
+Secrets in the `v2` and `laravel-v1` formats are refused from 1.0.0 on. They are encrypted with the plain `APP_KEY`, like every other value the application encrypts, so the package cannot tell a stored settings secret from a value that was copied into the row. Only betas and stores that a product adopted hold these formats: every release candidate writes `v3`.
+
+Before the upgrade, run `php artisan settings:verify`. If it reports secrets without row binding, you can run `php artisan settings:reencrypt` on the old version and skip the steps below. After the upgrade, `settings:verify` reports such rows as refused. To upgrade them:
+
+1. Check that you expect each row. Compare `SELECT scope, scope_id, "group", "key", updated_at FROM settings WHERE encryption = 'laravel-v1' OR encryption LIKE 'v2:%'` (use backticks on MySQL and MariaDB) with the secrets you stored before the upgrade. Treat an unexpected row as tampering and enter that secret again.
+2. Set `SETTINGS_ACCEPT_LEGACY_SECRETS=true` and rebuild the configuration cache.
+3. Run `php artisan settings:reencrypt --dry-run`, then `php artisan settings:reencrypt`.
+4. Remove the variable, rebuild the configuration cache and run `php artisan settings:verify`.
+
+The same steps apply before importing an archive that holds legacy secrets.
 
 ## Write lock table
 
