@@ -7,11 +7,11 @@ namespace Qiick\Settings;
 use BackedEnum;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
+use PDOException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Contracts\SettingsActorResolverContract;
@@ -96,7 +96,7 @@ final readonly class SettingsWriter
     {
         try {
             $this->locks->acquire($connection, $scope, $groups);
-        } catch (QueryException $exception) {
+        } catch (PDOException $exception) {
             if (($exception->errorInfo[1] ?? null) === self::INNODB_LOCK_WAIT_TIMEOUT) {
                 throw new RuntimeException('Another transaction holds the settings write lock. Try the write again.', previous: $exception);
             }
