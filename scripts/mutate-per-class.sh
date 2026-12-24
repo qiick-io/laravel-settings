@@ -48,6 +48,8 @@ shards=${MUTATE_SHARDS:-1}
 position=0
 failed=0
 
+bash scripts/pest-mutate.sh --baseline
+
 while IFS= read -r file; do
   # The PR plan includes deleted paths. Only surviving classes can be mutated.
   if [[ ! -f "$file" ]]; then
@@ -63,7 +65,7 @@ while IFS= read -r file; do
   output=$(mktemp)
   # PSR-4 and the public API test enforce one declaration per file.
   # PEST_BINARY lets tests/Feature/MutationGateScriptTest.php stand in for pest.
-  if ! "${PEST_BINARY:-vendor/bin/pest}" --mutate --min=95 --path="$file" --ignore-min-score-on-zero-mutations | tee "$output"; then
+  if ! bash scripts/pest-mutate.sh --mutate --min=95 --path="$file" --ignore-min-score-on-zero-mutations | tee "$output"; then
     failed=1
   fi
 
