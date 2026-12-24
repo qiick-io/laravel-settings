@@ -54,6 +54,41 @@ it('loads each group once per request without accessing the Laravel cache', func
     }
 });
 
+it('refreshes a long-lived instance after five seconds', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'first', 'token' => 'first secret']);
+    $this->travelTo('2026-12-01 10:00:00');
+    expect($settings->string('name'))->toBe('first');
+    // Another process writes, so nothing invalidates the memo of this instance.
+    DB::table('settings')->where('key', 'name')->update(['value' => '"second"']);
+
+    $this->travelTo('2026-12-01 10:00:04');
+    expect($settings->string('name'))->toBe('first');
+
+    $this->travelTo('2026-12-01 10:00:05');
+    expect($settings->string('name'))->toBe('second');
+
+    // The refreshed entry starts a new lifetime.
+    DB::table('settings')->where('key', 'name')->update(['value' => '"third"']);
+    $this->travelTo('2026-12-01 10:00:09');
+    expect($settings->string('name'))->toBe('second');
+
+    // A clock that is set back expires the entry too.
+    $this->travelTo('2026-12-01 09:00:00');
+    expect($settings->string('name'))->toBe('third');
+});
+
+it('refreshes a group at once when a long-lived instance asks for its revision', function (): void {
+    $this->freezeTime();
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'first']);
+    expect($settings->string('name'))->toBe('first');
+    DB::table('settings')->update(['value' => '"second"', 'revision' => 2]);
+
+    expect($settings->revision('app'))->toBe(2)
+        ->and($settings->string('name'))->toBe('second');
+});
+
 it('uses an existing value as soon as a new request starts with its key declared', function (): void {
     DB::table('settings')->insert(['scope' => 'instance', 'group' => 'app', 'key' => 'banner', 'value' => '"stored"', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
     expect(app(SettingsContract::class)->all('app'))->toBe(['name' => null]);

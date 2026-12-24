@@ -92,6 +92,10 @@ Read the group's `revision($group, $scope)` before reading its edit values. Pass
 
 Each request or job reads committed settings from the database and reuses the result for that group within the same scope. Reads inside a transaction go directly to the database. Writes invalidate the memo after the outer transaction commits. The memo holds only ciphertext for secret settings. A fresh request or job sees changes committed by other processes.
 
+An entry expires after five seconds. Code that keeps one `SettingsContract` instance for longer, such as a singleton in a queue worker or a daemon command, therefore sees changes from other processes within that time. A request that runs longer can see a new value part way through. To refresh a group at once, call `revision($group, $scope)`: it drops the memo of that group in that scope. A scope the value inherits from is refreshed on its own.
+
+Do not copy settings into your own properties or statics in a singleton: the package cannot refresh those copies. Register such a service with `scoped()`.
+
 ## User erasure
 
 Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings (global and per organisation), clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. With an organisation ID it does the same only for rows of that organisation, which serves removing a person from one organisation. See the [public API](docs/public-api.md#classes) for arguments and reporting.
@@ -136,7 +140,7 @@ Captured v2 ciphertext remains reusable in another settings row while its origin
 | Ciphertext is copied into another settings row | v3 authenticates the row identity. `settings:verify` flags unbound legacy rows for re-encryption | S17 |
 | Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
-| Stale security settings in workers | per-request or per-job memo, refreshed from committed data | S6 |
+| Stale security settings in workers | per-request or per-job memo, refreshed from committed data and at most five seconds old in a longer-lived instance | S6 |
 | A rolled-back write poisons the memo | the memo is invalidated after the outer commit only | S7 |
 | Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, scope ID, organisation ID when present, and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest` |
 | Key rotation breaks secrets | `APP_PREVIOUS_KEYS` keeps them readable; `settings:reencrypt` moves rows under the group lock | S9 |
