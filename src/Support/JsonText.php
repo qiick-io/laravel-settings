@@ -25,48 +25,6 @@ final class JsonText
     }
 
     /**
-     * Returns the raw JSON of each element of a JSON array.
-     *
-     * @return list<string>
-     */
-    public static function arrayElements(string $json): array
-    {
-        $parser = new self($json);
-        $parser->skipWhitespace();
-        $parser->expect('[');
-        $parser->skipWhitespace();
-        $elements = [];
-
-        if ($parser->peek() === ']') {
-            $parser->offset++;
-            $parser->expectEnd();
-
-            return $elements;
-        }
-
-        while (true) {
-            $elements[] = $parser->rawValue(1);
-            $parser->skipWhitespace();
-            $next = $parser->peek();
-
-            if ($next === ',') {
-                $parser->offset++;
-
-                continue;
-            }
-
-            if ($next === ']') {
-                $parser->offset++;
-                $parser->expectEnd();
-
-                return $elements;
-            }
-
-            throw new InvalidArgumentException('The JSON array is invalid.');
-        }
-    }
-
-    /**
      * Returns the raw JSON of an object member, or null when the member is absent.
      */
     public static function objectMember(string $json, string $name): ?string
@@ -225,7 +183,8 @@ final class JsonText
         $start = $this->offset - 1;
 
         while ($this->offset < strlen($this->json)) {
-            $character = $this->json[$this->offset];
+            $this->offset += strcspn($this->json, '"\\', $this->offset);
+            $character = $this->peek();
             $this->offset++;
 
             if ($character === '"') {

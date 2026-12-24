@@ -151,6 +151,8 @@ Every nested key missing from a published copy takes the shipped value, includin
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 
+An export reads one committed state of the store and verifies every row before the first byte. If it exits nonzero, discard the output.
+
 The private storage archive has a top-level integer `version` of `2` and a `settings` list. Each row has `scope`, `scope_id`, `organisation_id`, `group`, `key`, `value`, `encryption`, `value_version`, `revision`, `metadata`, `created_at` and `updated_at`. Export and import copy `value` and `metadata` as stored JSON text, so integers beyond `PHP_INT_MAX` keep their digits. The archive preserves UTC storage timestamps in `Y-m-d H:i:s` format. It stores `value_version` as an integer from 1 to 32767. Import also accepts version 1, restoring its rows outside any organisation at value version 1. User-scope rows in either version require lowercase public UUIDs. Convert older user-scope archive IDs using the product’s verified user mapping before import. Protect the file as a database backup. It contains secrets encrypted under the exporting application's `APP_KEY`.
 
 New archive formats can be added under a new version while retaining version-2 export compatibility and support for importing versions 1 and 2 throughout 1.x. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
