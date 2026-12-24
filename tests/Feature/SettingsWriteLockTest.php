@@ -58,6 +58,17 @@ it('locks every bucket including bucket zero when acquiring all locks', function
     (new SettingsWriteLock)->acquireAll($connection);
 });
 
+it('locks the PostgreSQL bucket table before any other statement can take a snapshot', function (): void {
+    $connection = Mockery::mock(Connection::class);
+    $connection->shouldReceive('getDriverName')->andReturn('pgsql');
+    $connection->shouldReceive('getQueryGrammar->wrapTable')->with('settings_write_locks')->andReturn('"prefix_settings_write_locks"');
+    $connection->shouldReceive('statement')->with('LOCK TABLE "prefix_settings_write_locks" IN EXCLUSIVE MODE')->once()
+        ->andThrow(new RuntimeException('Synthetic lock failure.'));
+    $connection->shouldNotReceive('table');
+
+    expect(fn () => (new SettingsWriteLock)->acquireAll($connection))->toThrow(RuntimeException::class, 'Synthetic lock failure.');
+});
+
 it('hashes the organisation into the bucket of a per-organisation group', function (): void {
     $connection = Mockery::mock(Connection::class);
     $connection->shouldReceive('getDriverName')->once()->andReturn('pgsql');

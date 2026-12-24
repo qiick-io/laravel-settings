@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
@@ -111,6 +112,26 @@ it('fails the deploy check without a usable APP_KEY only when a secret is declar
         ->expectsOutput('APP_KEY is missing or does not fit app.cipher, but the settings schema declares secrets.')
         ->assertFailed();
 })->with(['missing' => [null], 'wrong length' => ['base64:'.base64_encode('short')]]);
+
+it('turns only an InnoDB lock wait timeout into a retry message', function (int $driverCode, string $exceptionClass, string $message): void {
+    $attempts = 0;
+    DB::listen(function (QueryExecuted $query) use (&$attempts, $driverCode): void {
+        // The teardown drops the table and must not fail.
+        if (str_contains($query->sql, 'settings_write_locks') && ! str_starts_with($query->sql, 'drop')) {
+            $attempts++;
+            $failure = new PDOException('Synthetic driver error');
+            $failure->errorInfo = ['HY000', $driverCode, 'Synthetic driver error'];
+
+            throw new QueryException('settings', $query->sql, $query->bindings, $failure);
+        }
+    });
+
+    expect(fn () => app(SettingsContract::class)->set(['theme' => 'dark']))->toThrow($exceptionClass, $message)
+        ->and($attempts)->toBe(1);
+})->with([
+    'lock wait timeout' => [1205, RuntimeException::class, 'Another transaction holds the settings write lock. Try the write again.'],
+    'another error' => [1064, QueryException::class, 'Synthetic driver error'],
+]);
 
 it('waits for a locked group only once and says that the write can be retried', function (): void {
     config(['database.connections.lock_holder' => DB::connection()->getConfig()]);
