@@ -35,7 +35,7 @@ Definition inheritance and value upcasting are internal. See the [1.0 settings r
 
 Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes. A non-secret key named `has_<secret key>` is reserved if it shares a group and any scope with that secret, because `forEdit()` uses it as a presence flag.
 
-Moving a definition to another group does not move its stored rows. Reads then return the default, `settings:verify` counts the old rows as invalid and `settings:export` refuses them. Read the values before the change and write them again after it, or update the `group` column in a product migration.
+Moving a definition to another group does not move its stored rows. Reads then return the default, `settings:verify` counts the old rows as invalid and `settings:export` refuses them. Read the values before the change and write them again after it. Do not update the `group` column in SQL: a secret is encrypted for its group.
 
 `Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
 
