@@ -21,7 +21,7 @@ use Qiick\Settings\UndecryptableSettingException;
 uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app(ScopeRegistry::class)->register('tenant');
     app()->instance('request-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->scopes('instance', 'user', 'tenant'),
@@ -52,6 +52,41 @@ it('loads each group once per request without accessing the Laravel cache', func
         DB::disableQueryLog();
         DB::flushQueryLog();
     }
+});
+
+it('refreshes a long-lived instance after five seconds', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'first', 'token' => 'first secret']);
+    $this->travelTo('2026-12-01 10:00:00');
+    expect($settings->string('name'))->toBe('first');
+    // Another process writes, so nothing invalidates the memo of this instance.
+    DB::table('settings')->where('key', 'name')->update(['value' => '"second"']);
+
+    $this->travelTo('2026-12-01 10:00:04');
+    expect($settings->string('name'))->toBe('first');
+
+    $this->travelTo('2026-12-01 10:00:05');
+    expect($settings->string('name'))->toBe('second');
+
+    // The refreshed entry starts a new lifetime.
+    DB::table('settings')->where('key', 'name')->update(['value' => '"third"']);
+    $this->travelTo('2026-12-01 10:00:09');
+    expect($settings->string('name'))->toBe('second');
+
+    // A clock that is set back expires the entry too.
+    $this->travelTo('2026-12-01 09:00:00');
+    expect($settings->string('name'))->toBe('third');
+});
+
+it('refreshes a group at once when a long-lived instance asks for its revision', function (): void {
+    $this->freezeTime();
+    $settings = app(SettingsContract::class);
+    $settings->set(['name' => 'first']);
+    expect($settings->string('name'))->toBe('first');
+    DB::table('settings')->update(['value' => '"second"', 'revision' => 2]);
+
+    expect($settings->revision('app'))->toBe(2)
+        ->and($settings->string('name'))->toBe('second');
 });
 
 it('uses an existing value as soon as a new request starts with its key declared', function (): void {

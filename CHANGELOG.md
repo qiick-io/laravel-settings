@@ -4,6 +4,44 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.6] - 2026-12-24
+
+### Added
+
+- `settings.encryption.accept_legacy` (`SETTINGS_ACCEPT_LEGACY_SECRETS`, default `false`) accepts `v2` and `laravel-v1` secrets during an upgrade. `settings:check` prints a warning while it is on.
+
+### Changed
+
+- README and install docs no longer name the current release candidate. Install the release candidate with `qiick/laravel-settings:^1.0@rc` until `1.0.0`. The Packagist badge includes prereleases. The README release test checks that badge and constraint.
+- `conventions.adopted` drops F38 until `SECURITY.md` records the 2028-03-17 support date at the 1.0.0 tag. F43 stays unlisted until the full Contributor Covenant text and the OpenSSF Best Practices badge are done.
+- `settings:import` refuses an archive that repeats a top-level member such as `settings`.
+- When `settings:export` fails, it names `settings:verify` and `settings:reencrypt` as the next steps.
+- **Contributing:** a pull request now records its changes in its own file in `changelog.d/` instead of `CHANGELOG.md`. The release pull request folds the files into the new version section. CI fails when a pull request adds lines under `[Unreleased]`.
+- **Group revision store.** The new `settings_group_revisions` table holds one row per settings group. `settings:check` requires it. `ErasureReport` and `SettingsExporter::export()` list it as the store `settings_group_revisions`.
+- **Organisation deletion.** `DeleteOrganisationSettingsAction` keeps the revision of the organisation's own groups and advances it, so a form opened before the deletion is stale if the organisation's UUID is written again.
+- `set()` refuses a `json` value nested deeper than 31 levels on every engine. MariaDB cannot store more, and MySQL and MariaDB failed with a raw `QueryException`. Stored values that are deeper still read.
+- `set()` waits for a held write lock once on MySQL and MariaDB, then throws a `RuntimeException` that says the write can be retried. Before, it waited three full lock timeouts.
+- A `settings.migrations`, `settings.columns` or `settings.encryption` section that is not an array stops the boot. Before, it was ignored.
+- `settings:check` fails without a usable `APP_KEY` when a schema declares a secret.
+
+### Fixed
+
+- **Large backups.** `settings:export`, `settings:import` and `settings:verify` read the store and the archive in pieces. With 100,000 settings each command peaks below 40 MB, where export needed 158 MB and import 430 MB. The archive format is unchanged.
+- **Consistent export.** An export reads one committed state of the store while other processes write, and verifies every row before it prints anything.
+- **Deadlocks on MySQL and MariaDB.** Concurrent first writes for different users no longer deadlock at `REPEATABLE READ`. Writers lock existing rows by primary key instead of a range of `settings`.
+- **Stale settings in long-running processes.** The settings memo now expires after five seconds. A singleton or a daemon command that keeps one `SettingsContract` instance sees changes from other processes. Before, it kept the first values it read until the process restarted.
+- An upcaster that throws no longer breaks its whole group or `settings:verify`. The setting reads as its default and reports `SettingTypeMismatchException`, and the row counts as invalid.
+- Erasure, organisation deletion and import wait for running writers on PostgreSQL at `REPEATABLE READ` and `SERIALIZABLE`. Before, they failed under write load.
+
+### Security
+
+- **Legacy secret formats are refused by default.** The `v2` and `laravel-v1` formats carry nothing that ties a ciphertext to settings, so a person who can write to the database could store any value the application had encrypted elsewhere, and `settings:reencrypt` then made it a normal `v3` secret. Both formats now need `settings.encryption.accept_legacy`.
+
+### Upgrade notes
+
+- **From `1.0.0-rc.5`:** run `php artisan migrate` before the new code serves requests. The migration only creates `settings_group_revisions` and changes no existing row. A product with `settings.migrations.load` set to `false` creates the table itself. Orchestrators that match the erasure or export store names exactly need the new name. See [UPGRADING.md](UPGRADING.md#100-rc5-to-100-rc6).
+- **From `1.0.0-rc.5`:** run `php artisan settings:verify` before the upgrade. The new version no longer reads secrets in the `v2` and `laravel-v1` formats. If the command reports secrets without row binding, run `php artisan settings:reencrypt` on the old version, or follow [UPGRADING.md](UPGRADING.md#legacy-secrets).
+
 ## [1.0.0-rc.5] - 2026-12-22
 
 ### Fixed
@@ -139,7 +177,8 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.5...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.6...develop
+[1.0.0-rc.6]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.2...v1.0.0-rc.3

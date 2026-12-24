@@ -128,6 +128,23 @@ it('rejects live schema drift after the migration was recorded', function (Closu
         static fn () => Schema::table('settings', static fn (Blueprint $table) => $table->dropIndex('settings_updated_by_index')),
         'Missing index on [settings.updated_by]',
     ],
+    'missing group revisions table' => [
+        static fn () => Schema::drop('settings_group_revisions'),
+        'The settings group revisions table is missing. Run php artisan migrate.',
+    ],
+    'group revisions primary key' => [
+        static function (): void {
+            Schema::drop('settings_group_revisions');
+            Schema::create('settings_group_revisions', static function (Blueprint $table): void {
+                $table->string('scope', 32);
+                $table->string('scope_id', 64);
+                $table->string('organisation_key', 36)->index();
+                $table->string('group', 64);
+                $table->unsignedInteger('revision');
+            });
+        },
+        'Missing primary index on [settings_group_revisions.scope, scope_id, organisation_key, group]',
+    ],
     'primary key' => [
         static function (): void {
             Schema::drop('settings_write_locks');

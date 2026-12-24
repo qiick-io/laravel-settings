@@ -13,7 +13,7 @@ The package identifies a setting by `(scope, scope_id, organisation_key, group, 
 | `group` | string(64) | Required |
 | `key` | string(191) | Required |
 | `value` | JSON | Nullable. Secrets store ciphertext as a JSON string |
-| `encryption` | string(255) | Nullable. `v3:<cipher>:<key id>` names the cipher and key fingerprint for a row-bound secret. `v2` and `laravel-v1` are readable legacy formats |
+| `encryption` | string(255) | Nullable. `v3:<cipher>:<key id>` names the cipher and key fingerprint for a row-bound secret. `v2` and `laravel-v1` are legacy formats, refused unless `settings.encryption.accept_legacy` is on |
 | `value_version` | smallint | Required, defaults to 1. Internal shape version used when reading stored values |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
@@ -29,7 +29,25 @@ All date columns are `dateTime`, never MySQL `TIMESTAMP`: a `TIMESTAMP` column w
 
 No generic `schema_version` column is added. Every row's format is versioned by `encryption` for ciphertext, `value_version` for the value's shape, `revision` for the group's write sequence, and the archive's top-level `version` (2 since organisations and value versions).
 
-Every write assigns the next group revision to each changed key. Clearing a setting stores SQL NULL and retains its row and revision. Reads then use the declared default. The group's maximum revision advances monotonically across ordinary writes and clears.
+Every write assigns the next group revision to each changed key. Clearing a setting stores SQL NULL and retains its row and revision. Reads then use the declared default. The group's revision advances monotonically across ordinary writes and clears, and each row keeps the revision of its last write.
+
+## `settings_group_revisions`
+
+One row per settings group holds its current revision. The primary key `(scope, scope_id, organisation_key, group)` is the group's identity, with the same NO PAD binary collations as `settings` on MySQL and MariaDB.
+
+| Column | Type | Default and nullability |
+| --- | --- | --- |
+| `scope` | string(32) | Required |
+| `scope_id` | string(64) | Required, defaults to the empty string. Always this name, also when `settings.columns.scope_id` renames the column in `settings` |
+| `organisation_key` | string(36), indexed | Required, defaults to the empty string. The organisation UUID, or the empty string outside an organisation |
+| `group` | string(64) | Required |
+| `revision` | unsigned integer | Required, defaults to 0 |
+
+A writer creates the row with an insert that ignores duplicates, then locks it by primary key. A locking read of an existing primary key takes no gap lock on InnoDB, so first writes for different owners do not deadlock at `REPEATABLE READ`. For the same reason the writer locks each `settings` row by its full natural key, and only after the row exists.
+
+The group's revision is the larger of this row and the maximum `revision` in its `settings` rows. A group written by an earlier release, restored from an archive or missing its row therefore keeps its revision, and no backfill is needed.
+
+Erasing a user deletes the rows of that user's groups. Deleting an organisation deletes the rows of its user and custom scopes and keeps the organisation's own rows, whose identity is only the organisation UUID.
 
 ## `settings_write_locks`
 
@@ -37,4 +55,4 @@ The internal table has one small unsigned integer primary key, `id`. The create 
 
 The writer hashes the scope, scope ID, organisation ID (when present) and group to a bucket, takes all relevant locks in ascending ID order, and reads the current revision in the same transaction. PostgreSQL, MySQL and MariaDB lock bucket rows with `SELECT … FOR UPDATE`. SQLite obtains the write reservation before reading group revisions, including when the writer joins an enclosing transaction.
 
-Applications that disable package migrations supply both tables. See the [externa adoption notes](../UPGRADING.md#adopting-settings-in-externa-1x).
+Applications that disable package migrations supply all three tables. See the [externa adoption notes](../UPGRADING.md#adopting-settings-in-externa-1x).

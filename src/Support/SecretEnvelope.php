@@ -7,6 +7,7 @@ namespace Qiick\Settings\Support;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Encryption\Encrypter;
 use InvalidArgumentException;
+use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\UndecryptableSettingException;
 use SensitiveParameter;
@@ -26,6 +27,10 @@ use SensitiveParameter;
  *   without a table migration.
  * - `laravel-v1` (legacy): a bare Laravel payload that names neither, read
  *   with the host encrypter (`app.cipher`, `APP_KEY`, `APP_PREVIOUS_KEYS`).
+ *
+ * The legacy payloads authenticate under the plain `APP_KEY`, exactly like every other value the
+ * application encrypts, so nothing proves that a payload was written as a settings secret. They are
+ * read only while `settings.encryption.accept_legacy` is on.
  *
  * Any other marker, an unsupported cipher or a key id no configured key
  * matches fails closed with {@see UndecryptableSettingException}.
@@ -106,15 +111,19 @@ final class SecretEnvelope
         return $encryption === self::LEGACY_MARKER || self::parsedMarker($encryption) !== null;
     }
 
-    /** Called after verification has established that the marker is readable. */
-    public static function isRowBound(string $encryption): bool
+    /** Whether the marker names a known format that does not authenticate the row identity. */
+    public static function isLegacyMarker(?string $encryption): bool
     {
-        return str_starts_with($encryption, self::CURRENT_VERSION.':');
+        return $encryption === self::LEGACY_MARKER || (self::parsedMarker($encryption)['version'] ?? self::CURRENT_VERSION) !== self::CURRENT_VERSION;
     }
 
     /** @throws UndecryptableSettingException */
     private static function encrypterFor(?string $encryption, #[SensitiveParameter] string $associatedData, bool $mustUseCurrentKey): Encrypter
     {
+        if (self::isLegacyMarker($encryption) && ! app(SettingsConfig::class)->shouldAcceptLegacySecrets()) {
+            throw new UndecryptableSettingException('The settings secret uses a legacy encryption format, which settings.encryption.accept_legacy does not allow.');
+        }
+
         $currentKey = self::hostEncrypter()->getKey();
 
         if ($encryption === self::LEGACY_MARKER) {

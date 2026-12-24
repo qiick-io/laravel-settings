@@ -71,25 +71,32 @@ final readonly class SettingsEraser
             $authoredRows = $connection->table(Setting::TABLE)->useWritePdo()->where('updated_by', $publicId)
                 ->whereNot(fn (Builder $query): Builder => $query->where('scope', 'user')->where($scopeColumn, $publicId));
 
+            $revisions = $connection->table(SettingsTable::REVISIONS_TABLE)->useWritePdo()
+                ->where('scope', 'user')->where('scope_id', $publicId);
+
             if ($organisationId !== null) {
+                $revisions->where('organisation_key', strtolower($organisationId));
                 $rows->where('organisation_id', strtolower($organisationId));
                 $authoredRows->where('organisation_id', strtolower($organisationId));
             }
 
-            return $connection->transaction(function () use ($connection, $rows, $authoredRows, $publicId, $mode, $dryRun): ErasureReport {
+            return $connection->transaction(function () use ($connection, $rows, $authoredRows, $revisions, $publicId, $mode, $dryRun): ErasureReport {
                 if ($dryRun) {
                     $rowCount = $rows->count();
                     $authoredCount = $authoredRows->count();
+                    $revisionCount = $revisions->count();
                 } else {
                     // A new group may be created after any enumeration of this user's groups.
                     $this->locks->acquireAll($connection);
                     $rowCount = $rows->delete();
+                    $revisionCount = $revisions->delete();
                     $authoredCount = $authoredRows->update(['updated_by' => null]);
                 }
 
                 $memoCount = $this->memo->countScope('user', $publicId);
                 $report = new ErasureReport('qiick/laravel-settings', $mode, $dryRun, [
                     'settings' => $this->counts($rowCount, $authoredCount),
+                    SettingsTable::REVISIONS_TABLE => $this->counts($revisionCount),
                     'cache:settings' => $this->counts($memoCount),
                 ]);
 

@@ -20,10 +20,11 @@ use SensitiveParameter;
 /**
  * @api GDPR Art. 15 / 20 export of one person's data held by this package.
  *
- * The two stores are the store names of `ErasureReport`: the `settings` table and the
- * in-process group memo (`cache:settings`). Both are `observed`, because this package
+ * The stores are the store names of `ErasureReport`: the `settings` table, the revision of
+ * each of the person's groups (`settings_group_revisions`) and the in-process group memo
+ * (`cache:settings`). All are `observed`, because this package
  * cannot tell whether an application or the person supplied a value. Durable data comes
- * from the table only: the memo is a per-process copy of committed rows, so the export
+ * from the tables only: the memo is a per-process copy of committed rows, so the export
  * never reads it and lists `cache:settings` empty to keep the eraser's store names (F37).
  * Rows in the person's own user scope carry the full setting; rows they only authored in
  * another scope carry just the natural key and the last-write time, because the value
@@ -46,7 +47,7 @@ final readonly class SettingsExporter
      * ID; another owner's rows are reduced to the natural key and `updated_at`, with a
      * public scope ID for an organisation and null for another user or a custom owner.
      * The internal user key is accepted for fleet compatibility. The public UUID matches ownership.
-     * No lock is taken, no event is dispatched and neither the table nor the memo is
+     * No lock is taken, no event is dispatched and neither the tables nor the memo are
      * changed, and the memo is never read. Unknown public IDs are validated but unused: this package identifies
      * settings by their natural key, not by a public UUID per row. With an organisation,
      * only rows of that organisation (`organisation_id`) are exported.
@@ -54,6 +55,7 @@ final readonly class SettingsExporter
      * @param  list<string>  $publicIds
      * @return array{
      *     settings: array{basis: 'observed', rows: list<array<string, scalar|null>>},
+     *     settings_group_revisions: array{basis: 'observed', rows: list<array<string, scalar|null>>},
      *     'cache:settings': array{basis: 'observed', rows: list<never>},
      * }
      *
@@ -87,6 +89,13 @@ final readonly class SettingsExporter
                 ->orderBy('group')
                 ->orderBy('key')
                 ->get();
+            $revisions = $this->table->connection()->table(SettingsTable::REVISIONS_TABLE)
+                ->where('scope', 'user')
+                ->where('scope_id', $publicId)
+                ->when($organisationKey !== null, static fn (Builder $query): Builder => $query->where('organisation_key', $organisationKey))
+                ->orderBy('organisation_key')
+                ->orderBy('group')
+                ->get(['organisation_key', 'group', 'revision']);
         } catch (QueryException) {
             // A database exception can include the subject's identifier in its query bindings.
             throw new RuntimeException('Could not export user settings.');
@@ -140,8 +149,21 @@ final readonly class SettingsExporter
             ];
         }
 
+        $revisionRows = [];
+
+        foreach ($revisions as $revision) {
+            $revisionRows[] = [
+                'scope' => 'user',
+                'scope_id' => $publicId,
+                'organisation_id' => $revision->organisation_key === '' ? null : $this->scalar($revision->organisation_key),
+                'group' => $this->scalar($revision->group),
+                'revision' => $this->scalar($revision->revision),
+            ];
+        }
+
         return [
             'settings' => ['basis' => 'observed', 'rows' => $settingsRows],
+            SettingsTable::REVISIONS_TABLE => ['basis' => 'observed', 'rows' => $revisionRows],
             'cache:settings' => ['basis' => 'observed', 'rows' => []],
         ];
     }

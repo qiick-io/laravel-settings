@@ -24,7 +24,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
 uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app(ScopeRegistry::class)->register('project', instanceLike: true);
     app()->instance('archive-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->default('fallback')->scopes('instance', 'user', 'project'),
@@ -222,7 +222,9 @@ it('writes the full backup document even in quiet mode', function (): void {
     $output = new BufferedOutput;
 
     expect(Artisan::call('settings:export', ['--quiet' => true], $output))->toBe(0);
-    $document = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR);
+    $json = $output->fetch();
+    expect($json)->toEndWith("]}\n");
+    $document = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
     expect($document['version'])->toBe(2)
         ->and($document['settings'][0]['value'])->toBe('stored value');
 });
@@ -317,6 +319,7 @@ it('refuses transfer until ciphertext has been moved off a previous key', functi
     try {
         $this->artisan('settings:export')
             ->expectsOutput('Could not export the settings store.')
+            ->expectsOutputToContain('settings:reencrypt before the export')
             ->doesntExpectOutputToContain('synthetic')
             ->assertExitCode(1);
         DB::table('settings')->delete();
@@ -590,3 +593,100 @@ it('keeps JSON integers beyond PHP_INT_MAX exact through verification and the ar
     fn (): bool => DB::connection()->getDriverName() !== 'sqlite',
     'Only SQLite stores these numbers verbatim in a JSON column.',
 );
+
+it('exports and imports a store far larger than the memory it uses', function (): void {
+    $rowCount = 4000;
+    $value = json_encode(str_repeat('v', 5000), JSON_THROW_ON_ERROR);
+
+    foreach (array_chunk(range(1, $rowCount), 100) as $numbers) {
+        DB::table('settings')->insert(array_map(static fn (int $number): array => [
+            'scope' => 'user', 'scope_id' => sprintf('a6b5c4d3-e2f1-4a0b-9c8d-%012d', $number), 'group' => 'app', 'key' => 'name',
+            'value' => $value, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+        ], $numbers));
+    }
+
+    $before = DB::table('settings')->orderBy('id')->pluck('scope_id')->all();
+    $file = settingsArchiveFile('');
+    $archive = app(SettingsArchive::class);
+    $peakOf = static function (Closure $run): int {
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $usage = memory_get_usage();
+        $run();
+
+        return memory_get_peak_usage() - $usage;
+    };
+
+    try {
+        $exportPeak = $peakOf(function () use ($archive, $file): void {
+            $stream = fopen($file, 'wb');
+            $archive->export(static fn (string $json) => fwrite($stream, $json));
+            fclose($stream);
+        });
+        $verifyPeak = $peakOf(fn () => app(SettingsVerification::class)->inspect());
+        DB::table('settings')->delete();
+        $importPeak = $peakOf(fn () => expect($archive->restore($file, false))->toBe($rowCount));
+
+        expect(filesize($file))->toBeGreaterThan(20_000_000)
+            ->and(max($exportPeak, $verifyPeak, $importPeak))->toBeLessThan(10_000_000)
+            ->and(DB::table('settings')->orderBy('id')->pluck('scope_id')->all())->toBe($before);
+    } finally {
+        unlink($file);
+    }
+});
+
+it('exports one committed state while another connection writes', function (): void {
+    // More rows than one read holds, so the export needs several queries.
+    DB::table('settings')->insert(array_map(static fn (int $number): array => [
+        'scope' => 'user', 'scope_id' => sprintf('a6b5c4d3-e2f1-4a0b-9c8d-%012d', $number), 'group' => 'app', 'key' => 'name',
+        'value' => '"before"', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ], range(1, 450)));
+    config(['database.connections.other_writer' => DB::connection()->getConfig()]);
+    $json = '';
+
+    app(SettingsArchive::class)->export(function (string $piece) use (&$json): void {
+        if ($json === '') {
+            DB::connection('other_writer')->table('settings')->update(['value' => '"after"']);
+        }
+
+        $json .= $piece;
+    });
+    DB::purge('other_writer');
+
+    expect(array_count_values(array_column(json_decode($json, true, flags: JSON_THROW_ON_ERROR)['settings'], 'value')))->toBe(['before' => 450])
+        ->and(DB::transactionLevel())->toBe(0);
+})->skip(fn (): bool => DB::getDriverName() === 'sqlite', 'Another connection needs a server database.');
+
+it('writes nothing when a later row cannot be exported', function (): void {
+    app(SettingsContract::class)->set(['name' => 'kept']);
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => '"plaintext"',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ]);
+    $pieces = [];
+
+    expect(function () use (&$pieces): void {
+        app(SettingsArchive::class)->export(function (string $piece) use (&$pieces): void {
+            $pieces[] = $piece;
+        });
+    })->toThrow(InvalidArgumentException::class)
+        ->and($pieces)->toBe([]);
+});
+
+it('exports an empty store as an importable archive', function (): void {
+    expect(Artisan::call('settings:export'))->toBe(0)
+        ->and(Artisan::output())->toBe('{"version":2,"settings":[]}'."\n");
+});
+
+it('refuses a duplicate setting anywhere in the archive', function (): void {
+    $file = settingsArchiveFile(['version' => 2, 'settings' => [
+        settingsArchiveRow(), settingsArchiveRow(['key' => 'layout', 'value' => []]), settingsArchiveRow(['value' => 'again']),
+    ]]);
+
+    try {
+        expect(fn () => app(SettingsArchive::class)->restore($file, true))
+            ->toThrow(InvalidArgumentException::class, 'The settings archive contains a duplicate setting.');
+    } finally {
+        unlink($file);
+    }
+});

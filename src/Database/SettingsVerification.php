@@ -19,18 +19,29 @@ use Throwable;
 /** @internal Verifies storage against declared scopes, keys and encryption. */
 final readonly class SettingsVerification
 {
+    // Rows held in memory at once by a command that walks the whole table.
+    public const int READ_CHUNK_SIZE = 200; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     public function __construct(private SettingsConfig $config, private DefinitionRegistry $registry) {}
 
-    /** @return array{total: int, invalid: int, unbound: int} */
+    /** @return array{total: int, invalid: int, unbound: int, refused: int} */
     public function inspect(): array
     {
         $definitions = $this->registry->definitions();
         $total = 0;
         $invalid = 0;
         $unbound = 0;
+        $refused = 0;
 
-        foreach (Setting::query()->useWritePdo()->cursor() as $row) {
+        foreach (Setting::query()->useWritePdo()->lazyById(self::READ_CHUNK_SIZE) as $row) {
             $total++;
+            $isLegacy = SecretEnvelope::isLegacyMarker($row->encryption);
+
+            if ($isLegacy && ! $this->config->shouldAcceptLegacySecrets()) {
+                $refused++;
+
+                continue;
+            }
 
             if (! $this->isValid($row, $definitions)) {
                 $invalid++;
@@ -38,12 +49,12 @@ final readonly class SettingsVerification
                 continue;
             }
 
-            if ($row->encryption !== null && ! SecretEnvelope::isRowBound($row->encryption)) {
+            if ($isLegacy) {
                 $unbound++;
             }
         }
 
-        return ['total' => $total, 'invalid' => $invalid, 'unbound' => $unbound];
+        return ['total' => $total, 'invalid' => $invalid, 'unbound' => $unbound, 'refused' => $refused];
     }
 
     /**

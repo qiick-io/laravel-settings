@@ -16,6 +16,7 @@ use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Events\SubjectErasedEvent;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
+use Qiick\Settings\StaleSettingException;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -61,6 +62,39 @@ it('deletes every scope of only the named organisation under the write lock', fu
         'organisationId' => $organisation->id, 'deletedRows' => 3,
     ]);
     Event::assertDispatched(OrganisationSettingsDeletedEvent::class, fn (OrganisationSettingsDeletedEvent $event): bool => $event->deletedRows === 0);
+});
+
+it('refuses a revision read before the organisation settings were deleted', function (): void {
+    $settings = app(SettingsContract::class);
+    $organisation = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    $other = ScopeRef::organisation('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff');
+    $userInOrganisation = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b', $organisation->id);
+
+    foreach ([$organisation, $other, $userInOrganisation] as $scope) {
+        $settings->set(['name' => 'first'], $scope);
+        $settings->set(['name' => 'second'], $scope);
+    }
+
+    $revisionOnTheOpenForm = $settings->revision('app', $organisation);
+    app(DeleteOrganisationSettingsAction::class)->execute($organisation->id);
+
+    expect($settings->revision('app', $organisation))->toBe(3)
+        ->and($settings->revision('app', $other))->toBe(2)
+        ->and(DB::table('settings_group_revisions')->orderBy('scope_id')->pluck('scope_id')->all())->toBe([$organisation->id, $other->id])
+        ->and(fn () => $settings->set(['name' => 'stale'], $organisation, $revisionOnTheOpenForm))->toThrow(StaleSettingException::class);
+
+    $settings->set(['name' => 'third'], $organisation);
+    expect($settings->revision('app', $organisation))->toBe(4);
+});
+
+it('deletes an organisation whose group reached the revision limit', function (): void {
+    $settings = app(SettingsContract::class);
+    $organisation = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    $settings->set(['name' => 'saved'], $organisation);
+    DB::table('settings')->update(['revision' => 2147483647]);
+
+    expect(app(DeleteOrganisationSettingsAction::class)->execute($organisation->id))->toBe(1)
+        ->and($settings->revision('app', $organisation))->toBe(2147483647);
 });
 
 it('defers memo invalidation and the audit event to the outer commit and discards both on rollback', function (): void {
