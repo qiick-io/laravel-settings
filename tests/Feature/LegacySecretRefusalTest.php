@@ -7,7 +7,6 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
-use Qiick\Settings\Database\SettingsArchive;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Support\SecretEnvelope;
 use Qiick\Settings\Testing\ArraySettingsSchema;
@@ -58,8 +57,8 @@ it('refuses application ciphertext planted as a settings secret', function (arra
             ->assertFailed();
     }
 
-    expect((array) DB::table('settings')->first(['encryption', 'value']))->toBe($row)
-        ->and(fn () => app(SettingsArchive::class)->export())->toThrow(InvalidArgumentException::class);
+    expect((array) DB::table('settings')->first(['encryption', 'value']))->toBe($row);
+    $this->artisan('settings:export')->expectsOutput('Could not export the settings store.')->assertFailed();
 
     // Saving the secret again repairs the row.
     $settings->set(['token' => 'synthetic real secret']);
