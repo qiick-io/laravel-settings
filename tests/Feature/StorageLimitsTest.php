@@ -28,6 +28,16 @@ it('validates identifiers against the column widths the migration creates', func
     'actor public ID' => ['updated_by', StorageIdentifier::MAX_PUBLIC_ID_LENGTH],
 ]);
 
+it('gives the group revisions table the identity widths of the settings table', function (string $column, int $maximumLength): void {
+    expect(settingsMigrationSource('2026_12_24_000000_create_settings_group_revisions_table.php'))
+        ->toContain("\$table->string('{$column}', {$maximumLength})");
+})->with([
+    'scope' => ['scope', StorageIdentifier::MAX_SCOPE_NAME_LENGTH],
+    'scope ID' => ['scope_id', StorageIdentifier::MAX_SCOPE_ID_LENGTH],
+    'organisation key' => ['organisation_key', StorageIdentifier::MAX_PUBLIC_ID_LENGTH],
+    'group' => ['group', StorageIdentifier::MAX_GROUP_LENGTH],
+]);
+
 it('pins every storage limit to its migration literal', function (): void {
     expect([
         StorageIdentifier::MAX_SCOPE_NAME_LENGTH,

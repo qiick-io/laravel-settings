@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\Settings\Actions;
 
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use InvalidArgumentException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
@@ -36,12 +37,14 @@ final readonly class DeleteOrganisationSettingsAction
      */
     public function execute(#[SensitiveParameter] string $organisationId): int
     {
-        $canonicalOrganisationId = ScopeRef::organisation($organisationId)->id;
+        $organisation = ScopeRef::organisation($organisationId);
+        $canonicalOrganisationId = $organisation->id;
         $connection = $this->table->connection();
 
-        return $connection->transaction(function () use ($connection, $canonicalOrganisationId): int {
+        return $connection->transaction(function () use ($connection, $organisation, $canonicalOrganisationId): int {
             try {
                 $this->locks->acquireAll($connection);
+                $this->retireRevisions($connection, $organisation);
                 $deleted = $connection->table(Setting::TABLE)->where('organisation_id', $canonicalOrganisationId)->delete();
             } catch (QueryException) {
                 throw new RuntimeException('Could not delete organisation settings.');
@@ -54,5 +57,31 @@ final readonly class DeleteOrganisationSettingsAction
 
             return $deleted;
         });
+    }
+
+    /**
+     * Advances the revision of the organisation's own groups past every value read before the deletion, so an
+     * open form stays stale if the UUID is written again. Rows of its user and custom scopes name other
+     * owners and are deleted.
+     */
+    private function retireRevisions(Connection $connection, ScopeRef $organisation): void
+    {
+        $groups = $connection->table(Setting::TABLE)->useWritePdo()
+            ->where('scope', $organisation->scope)
+            ->where('organisation_id', $organisation->id)
+            ->distinct()
+            ->pluck('group');
+
+        foreach ($groups as $group) {
+            if (is_string($group)) {
+                $revision = $this->table->lockedRevision($organisation, $group);
+                $this->table->storeRevision($organisation, $group, min($revision + 1, SettingsTable::MAX_REVISION));
+            }
+        }
+
+        $connection->table(SettingsTable::REVISIONS_TABLE)
+            ->where('organisation_key', $organisation->id)
+            ->where('scope', '!=', $organisation->scope)
+            ->delete();
     }
 }
