@@ -20,9 +20,6 @@ final readonly class SettingsTable
     // archive and runtime tests pin the boundary.
     public const int MAX_REVISION = 2147483647; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    // Rows held in memory at once by a command that walks the whole table.
-    public const int READ_CHUNK_SIZE = 200; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
-
     public function __construct(private SettingsConfig $config) {}
 
     public function connection(): Connection

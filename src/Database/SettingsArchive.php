@@ -127,7 +127,7 @@ final readonly class SettingsArchive
     {
         $definitions = $this->definitions->definitions();
 
-        foreach (Setting::query()->useWritePdo()->lazyById(SettingsTable::READ_CHUNK_SIZE) as $row) {
+        foreach (Setting::query()->useWritePdo()->lazyById(SettingsVerification::READ_CHUNK_SIZE) as $row) {
             if (! isset($definitions[$row->key])) {
                 throw new OrphanedSettingException($row->id);
             }

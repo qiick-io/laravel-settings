@@ -19,6 +19,9 @@ use Throwable;
 /** @internal Verifies storage against declared scopes, keys and encryption. */
 final readonly class SettingsVerification
 {
+    // Rows held in memory at once by a command that walks the whole table.
+    public const int READ_CHUNK_SIZE = 200; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     public function __construct(private SettingsConfig $config, private DefinitionRegistry $registry) {}
 
     /** @return array{total: int, invalid: int, unbound: int} */
@@ -29,7 +32,7 @@ final readonly class SettingsVerification
         $invalid = 0;
         $unbound = 0;
 
-        foreach (Setting::query()->useWritePdo()->lazyById(SettingsTable::READ_CHUNK_SIZE) as $row) {
+        foreach (Setting::query()->useWritePdo()->lazyById(self::READ_CHUNK_SIZE) as $row) {
             $total++;
 
             if (! $this->isValid($row, $definitions)) {
