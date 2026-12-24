@@ -4,15 +4,23 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
-## 1.0.0-rc.5 to 1.0.0
+## 1.0.0-rc.5 to 1.0.0-rc.6
 
-Run `composer update qiick/laravel-settings`, then `php artisan migrate` before the new code serves requests, then `php artisan settings:check`.
+**Before you upgrade, run `php artisan settings:verify` on `1.0.0-rc.5`.** The new version no longer reads secrets in the legacy `v2` and `laravel-v1` formats. If the command reports secrets without row binding, run `php artisan settings:reencrypt` on `1.0.0-rc.5` and verify again. Release candidates only write `v3`, so this affects stores that started on a beta or that a product adopted. If you have already upgraded, follow [Legacy secrets](#legacy-secrets).
+
+Then run `composer update qiick/laravel-settings`, `php artisan migrate` before the new code serves requests, and `php artisan settings:check`.
 
 **Group revisions table.** The new migration creates `settings_group_revisions` and changes no existing row. Existing groups keep their revision without a backfill, and the previous release keeps working on the migrated database, so a rollback of the code needs no schema change. During a rolling deploy on MySQL or MariaDB, avoid `set()` with `expectedRevision` inside your own transaction: a transaction that read settings before a writer on the previous release committed can miss that writer's revision.
 
 **Product-managed tables.** A product with `settings.migrations.load` set to `false` adds the table in its own migration. Copy the [package migration](database/migrations/2026_12_24_000000_create_settings_group_revisions_table.php). The column is always `scope_id` here, whatever `settings.columns.scope_id` names.
 
 **Erasure and GDPR export.** `ErasureReport::$stores` and `SettingsExporter::export()` gain the store `settings_group_revisions`. Update orchestrators and tests that compare the store names or total counts exactly.
+
+**Stricter checks.** A `settings.migrations`, `settings.columns` or `settings.encryption` section that is not an array now stops the boot. `settings:check` fails without a usable `APP_KEY` when a schema declares a secret. `settings:import` refuses an archive that repeats a top-level member.
+
+**Writes.** `set()` refuses a `json` value nested deeper than 31 levels. Deeper values that are already stored still read. On MySQL and MariaDB, a write lock that another transaction holds past the lock wait timeout throws a `RuntimeException`, and the call can be retried.
+
+**Settings memo.** Values that one `SettingsContract` instance has read expire after five seconds. A request that runs longer can see a new value part way through.
 
 ## 1.0.0-rc.4 to 1.0.0-rc.5
 
@@ -87,7 +95,7 @@ If the product owns populated tables, keep the data and follow the
 
 ## Legacy secrets
 
-Secrets in the `v2` and `laravel-v1` formats are refused from 1.0.0 on. They are encrypted with the plain `APP_KEY`, like every other value the application encrypts, so the package cannot tell a stored settings secret from a value that was copied into the row. Only betas and stores that a product adopted hold these formats: every release candidate writes `v3`.
+Secrets in the `v2` and `laravel-v1` formats are refused from `1.0.0-rc.6` on. They are encrypted with the plain `APP_KEY`, like every other value the application encrypts, so the package cannot tell a stored settings secret from a value that was copied into the row. Only betas and stores that a product adopted hold these formats: every release candidate writes `v3`.
 
 Before the upgrade, run `php artisan settings:verify`. If it reports secrets without row binding, you can run `php artisan settings:reencrypt` on the old version and skip the steps below. After the upgrade, `settings:verify` reports such rows as refused. To upgrade them:
 
