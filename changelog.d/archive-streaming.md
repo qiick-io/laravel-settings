@@ -6,3 +6,4 @@
 ### Changed
 
 - `settings:import` refuses an archive that repeats a top-level member such as `settings`.
+- When `settings:export` fails, it names `settings:verify` and `settings:reencrypt` as the next steps.

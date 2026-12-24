@@ -222,7 +222,9 @@ it('writes the full backup document even in quiet mode', function (): void {
     $output = new BufferedOutput;
 
     expect(Artisan::call('settings:export', ['--quiet' => true], $output))->toBe(0);
-    $document = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR);
+    $json = $output->fetch();
+    expect($json)->toEndWith("]}\n");
+    $document = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
     expect($document['version'])->toBe(2)
         ->and($document['settings'][0]['value'])->toBe('stored value');
 });
@@ -317,6 +319,7 @@ it('refuses transfer until ciphertext has been moved off a previous key', functi
     try {
         $this->artisan('settings:export')
             ->expectsOutput('Could not export the settings store.')
+            ->expectsOutputToContain('settings:reencrypt before the export')
             ->doesntExpectOutputToContain('synthetic')
             ->assertExitCode(1);
         DB::table('settings')->delete();

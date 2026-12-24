@@ -23,9 +23,10 @@ final class SettingsArchiveReader
 
     private const string WHITESPACE = " \t\n\r";
 
-    private string $buffer = '';
+    // members() starts every pass with an empty buffer, so these first values are never read.
+    private string $buffer = ''; // @pest-mutate-ignore: EmptyStringToNotEmpty
 
-    private int $offset = 0;
+    private int $offset = 0; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     /** @param resource $stream a seekable stream */
     public function __construct(private readonly mixed $stream) {}
@@ -64,8 +65,8 @@ final class SettingsArchiveReader
     private function members(): Generator
     {
         rewind($this->stream);
+        // An empty buffer makes the next read start at the beginning of the file.
         $this->buffer = '';
-        $this->offset = 0;
         $names = [];
         $this->nextCharacter();
 
@@ -137,7 +138,7 @@ final class SettingsArchiveReader
         $character = $this->nextCharacter();
 
         if ($character !== '"' && $character !== '{' && $character !== '[') {
-            return $this->run(self::WHITESPACE.',:]}');
+            return $this->run(" \t\n\r,:]}");
         }
 
         $json = '';

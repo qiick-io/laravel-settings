@@ -30,6 +30,7 @@ final class ExportSettingsCommand extends Command
             return self::FAILURE;
         } catch (Throwable) {
             $this->error('Could not export the settings store.');
+            $this->line('Run php artisan settings:verify. After a key rotation, run php artisan settings:reencrypt before the export.');
 
             return self::FAILURE;
         }
