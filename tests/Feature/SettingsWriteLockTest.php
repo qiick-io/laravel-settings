@@ -46,7 +46,7 @@ it('fails closed if a server write lock row is missing after the insert attempt'
 
 it('locks every bucket including bucket zero when acquiring all locks', function (): void {
     $connection = Mockery::mock(Connection::class);
-    $connection->shouldReceive('getDriverName')->once()->andReturn('sqlite');
+    $connection->shouldReceive('getDriverName')->twice()->andReturn('sqlite');
     $rawIdentifier = new stdClass;
     $connection->shouldReceive('raw')->with('id')->once()->andReturn($rawIdentifier);
     $query = Mockery::mock(Builder::class);

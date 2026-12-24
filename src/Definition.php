@@ -9,6 +9,7 @@ use Closure;
 use InvalidArgumentException;
 use Qiick\Settings\Support\StorageIdentifier;
 use SensitiveParameter;
+use Throwable;
 use TypeError;
 
 /**
@@ -219,7 +220,8 @@ final class Definition
     /**
      * @internal Brings a stored value to the current shape.
      *
-     * @throws SettingTypeMismatchException when the stored version is newer than the definition
+     * @throws SettingTypeMismatchException when the stored version is newer than the definition or
+     *                                      the upcaster throws
      */
     public function upcast(#[SensitiveParameter] mixed $value, int $storedVersion): mixed
     {
@@ -231,7 +233,12 @@ final class Definition
             return $value;
         }
 
-        return ($this->upcaster)($value, $storedVersion);
+        try {
+            return ($this->upcaster)($value, $storedVersion);
+        } catch (Throwable $exception) {
+            // The message or trace of the product's exception can hold the stored value.
+            throw new SettingTypeMismatchException("The upcaster of setting {$this->key} failed with ".$exception::class.'.');
+        }
     }
 
     public function group(): string

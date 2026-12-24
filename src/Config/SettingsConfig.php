@@ -69,6 +69,12 @@ final readonly class SettingsConfig
 
     public function validateStorageOptions(): void
     {
+        foreach (['migrations', 'columns', 'encryption'] as $section) {
+            if (! is_array($this->config->get("settings.{$section}", []))) {
+                throw new InvalidArgumentException("settings.{$section} must be an array.");
+            }
+        }
+
         if ($this->scopeIdColumn() !== self::DEFAULT_SCOPE_ID_COLUMN && $this->shouldLoadMigrations()) {
             throw new InvalidArgumentException('settings.columns.scope_id must be scope_id when settings.migrations.load is true. Set settings.migrations.load to false for a product-managed settings table with a custom column.');
         }

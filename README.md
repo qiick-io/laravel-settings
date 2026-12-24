@@ -64,7 +64,7 @@ return [
 
 Definitions use the `app` group and allow only the `instance` scope by default. Use `in()` and `scopes()` to opt into other groups and scopes. Closures supply defaults on demand.
 
-`json()` accepts PHP lists and associative arrays. A stored empty JSON object reads as `[]`, the same as an empty list. MySQL may reorder keys in an associative array stored as a JSON object. Use a list when order matters. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
+`json()` accepts PHP lists and associative arrays. A stored empty JSON object reads as `[]`, the same as an empty list. MySQL may reorder keys in an associative array stored as a JSON object. Use a list when order matters. A `json()` value can be nested up to 31 levels. Pass only arrays, scalars and null inside it: an object such as a `DateTime`, an enum case or a collection is stored as its JSON form and reads back as that form. An enum definition accepts instances of the declared backed enum and stores their backing values. A stored backing value that fails validation falls back to the default and reports `SettingTypeMismatchException`.
 
 Secret definitions use `string()->secret()` and have a null default. The package reads secrets from encrypted database values. Products that provide their own environment fallback handle it in application code.
 
@@ -78,7 +78,7 @@ Every write passes each key to `SettingsChangeRecorderContract` inside its trans
 
 ## Reading and editing settings
 
-Resolve `Qiick\Settings\Contracts\SettingsContract` from the Laravel container. Typed reads use the stored value or the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` still returns `null` for that missing value. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
+Resolve `Qiick\Settings\Contracts\SettingsContract` from the Laravel container. Typed reads use the stored value or the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` still returns `null` for that missing value. `all()`, `forEdit()` and `revision()` do not check the group name: a group that no definition uses returns `[]` and `0`. Ordinary group reads omit secrets, and `forEdit()` exposes a `has_<key>` flag. Call `secret($key)?->reveal()` when the caller needs plaintext.
 
 Typed reads throw `InvalidArgumentException` for an undeclared key, a type or enum mismatch, or a scope the definition does not allow. When a stored non-secret value fails validation, the reader reports `SettingTypeMismatchException` and returns the declared default.
 
@@ -86,7 +86,9 @@ After a `set()` or `forget()` commits, `SettingsUpdatedEvent` carries the scope,
 
 Read the group's `revision($group, $scope)` before reading its edit values. Pass that revision as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSettingException` if another write changed its revision. The revision is monotonic across writes and clears. An empty group starts at zero.
 
-`forget()` clears the stored value and advances the revision, so subsequent reads use the default. An unconditional `set()` can update several groups in one transaction.
+`forget()` clears the stored value and advances the revision, so subsequent reads use the default. An unconditional `set()` can update several groups in one transaction. Setting a key to the value it already has is still a write: it advances the revision and records an `updated` change.
+
+Pass `expectedRevision` from every settings screen. Without it, two administrators who save the same group overwrite each other without a warning.
 
 ## Request and job memoization
 

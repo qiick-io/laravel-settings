@@ -7,6 +7,7 @@ namespace Qiick\Settings;
 use BackedEnum;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -22,11 +23,17 @@ use Qiick\Settings\Events\SettingsUpdatedEvent;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
+use RuntimeException;
 use SensitiveParameter;
 
 /** @internal Validates and stores a batch with one new revision per changed group. */
 final readonly class SettingsWriter
 {
+    // MariaDB refuses JSON with 32 levels, the smallest limit of the supported engines. Reads accept deeper stored values.
+    private const int MAX_JSON_DEPTH = 31; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    private const int INNODB_LOCK_WAIT_TIMEOUT = 1205; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     public function __construct(
         private SettingsConfig $config,
         private SettingsTable $table,
@@ -54,7 +61,7 @@ final readonly class SettingsWriter
         $groups = array_map(strval(...), array_keys($prepared));
         $connection = $this->table->connection();
         $connection->transaction(function () use ($connection, $scope, $groups, $prepared, $expectedRevision): void {
-            $this->locks->acquire($connection, $scope, $groups);
+            $this->lock($connection, $scope, $groups);
             $updates = [];
 
             foreach ($groups as $group) {
@@ -78,6 +85,24 @@ final readonly class SettingsWriter
                 }
             });
         }, attempts: 3);
+    }
+
+    /**
+     * Laravel also retries a lock wait timeout, which would make the caller wait three full timeouts.
+     *
+     * @param  list<string>  $groups
+     */
+    private function lock(Connection $connection, ScopeRef $scope, array $groups): void
+    {
+        try {
+            $this->locks->acquire($connection, $scope, $groups);
+        } catch (QueryException $exception) {
+            if (($exception->errorInfo[1] ?? null) === self::INNODB_LOCK_WAIT_TIMEOUT) {
+                throw new RuntimeException('Another transaction holds the settings write lock. Try the write again.', previous: $exception);
+            }
+
+            throw $exception;
+        }
     }
 
     /**
@@ -128,11 +153,11 @@ final readonly class SettingsWriter
 
         try {
             return [
-                'value' => json_encode($value, JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR),
+                'value' => json_encode($value, JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR, self::MAX_JSON_DEPTH),
                 'encryption' => $encryption,
             ];
         } catch (JsonException) {
-            throw new InvalidArgumentException("Setting {$definition->key} cannot be encoded as JSON.");
+            throw new InvalidArgumentException("Setting {$definition->key} cannot be encoded as JSON or is nested deeper than ".self::MAX_JSON_DEPTH.' levels.');
         }
     }
 
