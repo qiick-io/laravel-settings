@@ -60,7 +60,7 @@ final readonly class SettingsTable
         $row = $this->groupRevision($scope, $group);
 
         if (! $row->exists()) {
-            $row->insertOrIgnore([...$this->groupIdentity($scope, $group), 'revision' => 0]);
+            $row->insertOrIgnore($this->groupIdentity($scope, $group));
         }
 
         $revision = $row->lockForUpdate()->value('revision');

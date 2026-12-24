@@ -83,7 +83,8 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     config(['app.previous_keys' => []]);
     app()->forgetInstance('encrypter');
     expect($settings->secret('token')->reveal())->toBe('synthetic previous-key value')
-        ->and($settings->revision('app'))->toBe($revision + 2);
+        ->and($settings->revision('app'))->toBe($revision + 2)
+        ->and(DB::table('settings_group_revisions')->where('scope', 'instance')->where('group', 'app')->value('revision'))->toEqual($revision + 2);
 
     $this->artisan('settings:reencrypt')
         ->expectsOutput('Re-encrypted 0 settings rows.')
