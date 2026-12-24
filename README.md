@@ -120,6 +120,8 @@ php artisan settings:import settings.json
 
 The JSON export contains ciphertext bound to the current `APP_KEY`; export refuses a secret that only a previous key reads, so run `settings:reencrypt` first. Treat it as a database backup and protect it accordingly. Use the same key and declared schema when restoring. The import validates the entire file before writing and restores revision, metadata and timestamps in one transaction on an empty `settings` table. Dry run validates the file without changing storage.
 
+Export, import and verification work in pieces, so their memory use does not grow with the size of the values. An export reads one snapshot of the store. An import reads the file twice, first to validate it and then to insert its rows, and holds the write locks during the second read.
+
 ## Threat model
 
 **Assets.** Product configuration that changes security behaviour (two-factor requirements, password policy, alert routing) and the secrets stored next to it (OIDC client secrets, webhook and API credentials).
@@ -141,7 +143,7 @@ Captured v2 ciphertext remains reusable in another settings row while its origin
 | Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, scope ID, organisation ID when present, and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest` |
 | Key rotation breaks secrets | `APP_PREVIOUS_KEYS` keeps them readable; `settings:reencrypt` moves rows under the group lock | S9 |
 | An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSettingException`; non-strict reads it as absent | S10 |
-| A partial write or restore | multi-group writes, archive imports and the eraser each run in one transaction; an import validates the whole file before writing | `SettingsRuntimeTest`, `SettingsArchiveTest` |
+| A partial write or restore | multi-group writes, archive imports and the eraser each run in one transaction; an import validates the whole file before writing | `SettingsRuntimeTest`, `SettingsArchiveTest`, `SettingsArchiveReaderTest` |
 
 **Out of scope, owned by the product.** Authorization of who edits which scope, environment-variable fallbacks for secrets, protection of `settings:export` files (they hold ciphertext bound to `APP_KEY`), database backups, and the `APP_KEY` itself: anyone holding it and the database can read every secret.
 

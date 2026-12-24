@@ -29,7 +29,7 @@ final readonly class SettingsVerification
         $invalid = 0;
         $unbound = 0;
 
-        foreach (Setting::query()->useWritePdo()->cursor() as $row) {
+        foreach (Setting::query()->useWritePdo()->lazyById(SettingsTable::READ_CHUNK_SIZE) as $row) {
             $total++;
 
             if (! $this->isValid($row, $definitions)) {

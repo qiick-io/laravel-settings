@@ -7,6 +7,7 @@ namespace Qiick\Settings\Console\Commands;
 use Illuminate\Console\Command;
 use Qiick\Settings\Database\OrphanedSettingException;
 use Qiick\Settings\Database\SettingsArchive;
+use SensitiveParameter;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
@@ -20,7 +21,9 @@ final class ExportSettingsCommand extends Command
     public function handle(SettingsArchive $archive): int
     {
         try {
-            $json = $archive->export();
+            $archive->export(function (#[SensitiveParameter] string $json): void {
+                $this->output->write($json, options: OutputInterface::OUTPUT_RAW | OutputInterface::VERBOSITY_QUIET);
+            });
         } catch (OrphanedSettingException $exception) {
             $this->error($exception->getMessage());
 
@@ -31,7 +34,7 @@ final class ExportSettingsCommand extends Command
             return self::FAILURE;
         }
 
-        $this->output->writeln($json, OutputInterface::OUTPUT_RAW | OutputInterface::VERBOSITY_QUIET);
+        $this->output->writeln('', OutputInterface::OUTPUT_RAW | OutputInterface::VERBOSITY_QUIET);
 
         return self::SUCCESS;
     }
