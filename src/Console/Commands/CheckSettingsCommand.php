@@ -63,6 +63,10 @@ final class CheckSettingsCommand extends Command
             return self::FAILURE;
         }
 
+        if ($config->shouldAcceptLegacySecrets()) {
+            $this->warn('settings.encryption.accept_legacy is on. Turn it off once settings:reencrypt --dry-run reports 0 rows.');
+        }
+
         $this->info('Settings configuration and table are ready.');
 
         return self::SUCCESS;

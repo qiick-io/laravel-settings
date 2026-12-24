@@ -24,7 +24,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
 uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app(ScopeRegistry::class)->register('project', instanceLike: true);
     app()->instance('archive-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->default('fallback')->scopes('instance', 'user', 'project'),

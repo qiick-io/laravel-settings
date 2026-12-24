@@ -7,7 +7,7 @@ use Qiick\Settings\Secret;
 use Qiick\Settings\UndecryptableSettingException;
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
 });
 
 it('holds ciphertext and its envelope context and reveals plaintext on demand', function (): void {

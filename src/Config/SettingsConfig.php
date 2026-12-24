@@ -18,6 +18,8 @@ final readonly class SettingsConfig
 
     public const bool DEFAULT_STRICT_ENCRYPTION = true; // @pest-mutate-ignore: TrueToFalse
 
+    public const bool DEFAULT_LEGACY_ACCEPTANCE = false; // @pest-mutate-ignore: FalseToTrue
+
     // PostgreSQL truncates identifiers longer than 63 bytes, the shortest limit of the supported engines.
     private const int MAX_COLUMN_NAME_LENGTH = 63; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
@@ -25,19 +27,12 @@ final readonly class SettingsConfig
 
     public function shouldLoadMigrations(): bool
     {
-        $value = $this->config->get('settings.migrations.load', self::DEFAULT_MIGRATION_LOADING);
+        return $this->environmentBool('settings.migrations.load', self::DEFAULT_MIGRATION_LOADING);
+    }
 
-        // Laravel's env() casts true/false, but leaves 0 and 1 as strings. Operators
-        // commonly write those in .env, and a published copy still calls env() itself.
-        if ($value === '0') {
-            return false;
-        }
-
-        if ($value === '1') {
-            return true;
-        }
-
-        return $this->bool('settings.migrations.load', self::DEFAULT_MIGRATION_LOADING);
+    public function shouldAcceptLegacySecrets(): bool
+    {
+        return $this->environmentBool('settings.encryption.accept_legacy', self::DEFAULT_LEGACY_ACCEPTANCE);
     }
 
     public function shouldUseStrictEncryption(): bool
@@ -74,6 +69,18 @@ final readonly class SettingsConfig
         }
 
         $this->shouldUseStrictEncryption();
+        $this->shouldAcceptLegacySecrets();
+    }
+
+    private function environmentBool(string $key, bool $default): bool
+    {
+        // Laravel's env() casts true/false, but leaves 0 and 1 as strings. Operators
+        // commonly write those in .env, and a published copy still calls env() itself.
+        return match ($this->config->get($key, $default)) {
+            '0' => false,
+            '1' => true,
+            default => $this->bool($key, $default),
+        };
     }
 
     private function bool(string $key, bool $default): bool

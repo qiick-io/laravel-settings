@@ -22,7 +22,7 @@ enum VerifiedSettingsPolicy: string
 }
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app()->instance('verification-settings-schema', new ArraySettingsSchema([
         Definition::string('name'),
         Definition::string('token')->secret(),

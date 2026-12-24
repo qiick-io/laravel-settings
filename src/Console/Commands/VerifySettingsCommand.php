@@ -34,7 +34,12 @@ final class VerifySettingsCommand extends Command
             $this->line('Run php artisan settings:reencrypt --dry-run, then php artisan settings:reencrypt.');
         }
 
-        if ($result['invalid'] > 0 || $result['unbound'] > 0) {
+        if ($result['refused'] > 0) {
+            $this->error("{$result['refused']} settings secrets use a legacy encryption format and are refused.");
+            $this->line('If they come from an upgrade, see https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#legacy-secrets. If not, treat them as tampered with.');
+        }
+
+        if ($result['invalid'] > 0 || $result['unbound'] > 0 || $result['refused'] > 0) {
             return self::FAILURE;
         }
 

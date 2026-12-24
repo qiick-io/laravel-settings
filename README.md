@@ -102,12 +102,12 @@ Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's er
 
 ### Encryption format and key rotation
 
-New and updated secrets use `v3:<cipher>:<key id>`. The cipher is AES-256-CBC or AES-256-GCM and the key ID is a 16-hex fingerprint of the writing `APP_KEY`. The scope, scope ID, organisation ID, group and key are authenticated as associated data through HKDF key derivation. Reads use the cipher in the marker and select the corresponding key from `APP_KEY` and `APP_PREVIOUS_KEYS`. The package also reads unbound `v2` secrets and bare `laravel-v1` payloads. The latter use Laravel's current `app.cipher`. Unknown formats, unmatched keys and invalid ciphertext fail closed with `UndecryptableSettingException`.
+New and updated secrets use `v3:<cipher>:<key id>`. The cipher is AES-256-CBC or AES-256-GCM and the key ID is a 16-hex fingerprint of the writing `APP_KEY`. The scope, scope ID, organisation ID, group and key are authenticated as associated data through HKDF key derivation. Reads use the cipher in the marker and select the corresponding key from `APP_KEY` and `APP_PREVIOUS_KEYS`. The older `v2` and `laravel-v1` formats are refused unless `settings.encryption.accept_legacy` is on, because nothing in them proves that a value was stored as a settings secret. With the switch on, `laravel-v1` payloads use Laravel's current `app.cipher`. See [Legacy secrets](UPGRADING.md#legacy-secrets). Unknown formats, unmatched keys and invalid ciphertext fail closed with `UndecryptableSettingException`.
 
 To rotate `APP_KEY`:
 
 1. Move the old key into `APP_PREVIOUS_KEYS`, set the new `APP_KEY` and deploy. New writes use the new key; old rows still read.
-2. `php artisan settings:reencrypt --dry-run` counts rows under a previous key, an old cipher, `v2` or `laravel-v1`. `php artisan settings:reencrypt` upgrades them to `v3` under the group write lock. It exits non-zero when a row cannot be read and reports counts without values.
+2. `php artisan settings:reencrypt --dry-run` counts rows under a previous key or an old cipher, and `v2` or `laravel-v1` rows while `settings.encryption.accept_legacy` is on. `php artisan settings:reencrypt` upgrades them to `v3` under the group write lock. It exits non-zero when a row cannot be read and reports counts without values.
 3. Run `settings:verify`, and once a dry run reports `0` rows, remove the old key from `APP_PREVIOUS_KEYS`. Keep that key with any export or database backup taken before step 2: restoring it needs the key it was encrypted with.
 
 To change between supported write ciphers, run `settings:reencrypt` first so no `laravel-v1` row is left (it names no cipher and is read with the current one), then change the cipher (keep the old key in `APP_PREVIOUS_KEYS` if it changes) and run `settings:reencrypt` again. For AES-128 beta rows, follow the [beta upgrade steps](UPGRADING.md#upgrading-from-a-beta). A later format version ships as a reader first and becomes the writer one release later, so a rollback still reads every row.
@@ -126,14 +126,15 @@ The JSON export contains ciphertext bound to the current `APP_KEY`; export refus
 
 **Trust boundaries.** Values written through `SettingsContract::set()` come from product code, often from an admin form: the package treats the key, scope and value as untrusted and validates them against the declared schema. The product decides who may edit which scope (its Policies). The application's `APP_KEY` and database credentials are trusted.
 
-Captured v2 ciphertext remains reusable in another settings row while its original key is configured. Re-encrypt the affected secrets under a new `APP_KEY` and retire the original key from `APP_PREVIOUS_KEYS` to close that window.
+While `settings.encryption.accept_legacy` is on, a person who can write to the database can store any value the application encrypted as a settings secret, and `settings:reencrypt` then turns it into a `v3` secret. Keep the switch on only for the upgrade.
 
 | Threat | Control | Checklist |
 | --- | --- | --- |
 | Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, organisation key, group, key) with case-sensitive identity on every engine | S1 |
 | A secret leaks into a page, log, exception or memo | `forEdit()` exposes `has_<key>` only; `Secret` redacts every representation; the memo holds ciphertext | S2 |
 | A declared secret is stored in plaintext | writes encrypt (`encryption = v3:<cipher>:<key id>`). `settings:verify` fails on a plaintext row | S3 |
-| Ciphertext is copied into another settings row | v3 authenticates the row identity. `settings:verify` flags unbound legacy rows for re-encryption | S17 |
+| Ciphertext is copied into another settings row | v3 authenticates the row identity | S17 |
+| Another value the application encrypted is planted as a settings secret | the unbound `v2` and `laravel-v1` formats are refused unless the operator turns on `settings.encryption.accept_legacy`. `settings:verify` reports such rows | S19 |
 | Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data | S6 |

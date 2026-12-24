@@ -21,7 +21,7 @@ use Qiick\Settings\UndecryptableSettingException;
 uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app(ScopeRegistry::class)->register('tenant');
     app()->instance('request-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->scopes('instance', 'user', 'tenant'),

@@ -13,7 +13,7 @@ The package identifies a setting by `(scope, scope_id, organisation_key, group, 
 | `group` | string(64) | Required |
 | `key` | string(191) | Required |
 | `value` | JSON | Nullable. Secrets store ciphertext as a JSON string |
-| `encryption` | string(255) | Nullable. `v3:<cipher>:<key id>` names the cipher and key fingerprint for a row-bound secret. `v2` and `laravel-v1` are readable legacy formats |
+| `encryption` | string(255) | Nullable. `v3:<cipher>:<key id>` names the cipher and key fingerprint for a row-bound secret. `v2` and `laravel-v1` are legacy formats, refused unless `settings.encryption.accept_legacy` is on |
 | `value_version` | smallint | Required, defaults to 1. Internal shape version used when reading stored values |
 | `revision` | unsigned integer | Required, defaults to 1 |
 | `metadata` | JSON | Nullable |
