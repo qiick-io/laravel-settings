@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\Settings\Cache;
 
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Date;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
@@ -13,11 +14,21 @@ use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Throwable;
 
-/** @internal Keeps committed group values for one request or job; there is no persistent cache key. */
+/**
+ * @internal Keeps committed group values for one request or job; there is no persistent cache key.
+ *
+ * An entry also expires after a few seconds, because a singleton or a daemon command can hold one
+ * instance for the life of its process and must still see what other processes commit.
+ */
 final class SettingsGroupMemo
 {
+    private const int LIFETIME_SECONDS = 5; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
     private array $groups = [];
+
+    /** @var array<string, array<array-key, int>> the Unix time each group was read */
+    private array $readTimes = [];
 
     public function __construct(
         private readonly SettingsTable $table,
@@ -31,7 +42,9 @@ final class SettingsGroupMemo
         $groupKey = $this->groupKey($scope, $group);
         $isInTransaction = $this->table->connection()->transactionLevel() > 0;
 
-        if (! $isInTransaction && isset($this->groups[$identity][$groupKey])) {
+        $now = Date::now()->getTimestamp();
+
+        if (! $isInTransaction && isset($this->groups[$identity][$groupKey]) && $this->isFresh($this->readTimes[$identity][$groupKey], $now)) {
             return $this->groups[$identity][$groupKey];
         }
 
@@ -47,7 +60,16 @@ final class SettingsGroupMemo
             return $rows;
         }
 
+        // The time before the query, so a slow read cannot extend the entry's life.
+        $this->readTimes[$identity][$groupKey] = $now;
+
         return $this->groups[$identity][$groupKey] = $memoRows;
+    }
+
+    /** A clock that moved back must not keep an entry alive, so a read time in the future is not fresh. */
+    private function isFresh(int $readTime, int $now): bool
+    {
+        return $readTime <= $now && $now - $readTime < self::LIFETIME_SECONDS;
     }
 
     public function forget(ScopeRef $scope, string $group): void

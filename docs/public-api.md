@@ -43,6 +43,8 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
 
+`revision()` also drops the memo of that group in that scope, so the next read comes from the database.
+
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
 Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own binding after both packages. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.

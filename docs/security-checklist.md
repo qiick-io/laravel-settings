@@ -7,7 +7,7 @@
 | S3 | Declared secrets are encrypted at rest and verification rejects plaintext rows. | `SettingsRuntimeTest`, `SettingsVerifyTest`, `SettingsArchiveTest` | Covered |
 | S4 | Writes reject undeclared keys and keys outside the target scope. | `SettingsRuntimeTest` | Covered |
 | S5 | Scope references reject unknown scopes and non-empty IDs for instance-like scopes. | `ScopeRefTest` | Covered |
-| S6 | A new request or job sees changes committed by another process. | `SettingsMemoProcessTest` | Covered |
+| S6 | A new request or job sees changes committed by another process, and a longer-lived instance sees them within five seconds. | `SettingsMemoProcessTest`, `SettingsRequestMemoTest` | Covered |
 | S7 | Rollback preserves the last committed memoized value. | `SettingsRequestMemoTest` | Covered |
 | S8 | An outdated revision prevents a lost update. | `SettingsRuntimeTest`, `SettingsWriteRaceTest`, `SettingsGroupRevisionTest` | Covered |
 | S9 | Previous keys keep secrets readable during rotation until re-encryption completes. | `SettingsRuntimeTest`, `SettingsReencryptTest`, `SettingsArchiveTest`, `SecretEnvelopeTest` | Covered |
