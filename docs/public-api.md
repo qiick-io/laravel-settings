@@ -144,12 +144,13 @@ Publish `config/settings.php` with the `settings-config` tag.
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage all three settings tables.
 - `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
+- `settings.encryption.accept_legacy` accepts secrets in the unbound `v2` and `laravel-v1` formats. Reads `SETTINGS_ACCEPT_LEGACY_SECRETS` and defaults to `false`. The environment strings `0` and `1` are accepted. Turn it on only to upgrade such secrets with `settings:reencrypt`.
 
 ## Commands
 
 - `settings:check` validates configuration, including the AES-256 write cipher, tagged schemas, the storage tables, and the range of any existing lock IDs (0 through 63). Writes fill missing buckets. It exits nonzero on failure.
-- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. It exits nonzero and reports counts when rows are invalid or readable secrets still use unbound legacy encryption.
-- `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher, or a `v2` or `laravel-v1` marker to the current `v3:<cipher>:<key id>` marker. V3 authenticates the scope, scope ID, organisation ID, group and key. Dry run counts eligible rows.
+- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. It exits nonzero and reports counts when rows are invalid or secrets use an unbound legacy format, whether it is accepted or refused.
+- `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher, or an accepted `v2` or `laravel-v1` marker to the current `v3:<cipher>:<key id>` marker. V3 authenticates the scope, scope ID, organisation ID, group and key. Dry run counts eligible rows.
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.
 

@@ -7,7 +7,7 @@ use Qiick\Settings\Laravel\SettingsServiceProvider;
 
 it('loads the storage options from the configuration file at boot', function (): void {
     expect(config('settings.columns'))->toBe(['scope_id' => 'scope_id'])
-        ->and(config('settings.encryption'))->toBe(['strict' => true]);
+        ->and(config('settings.encryption'))->toBe(['strict' => true, 'accept_legacy' => false]);
 });
 
 it('supplies nested defaults for an older published configuration', function (): void {
@@ -15,7 +15,8 @@ it('supplies nested defaults for an older published configuration', function ():
     $settingsConfig = $this->app->make(SettingsConfig::class);
 
     expect($settingsConfig->scopeIdColumn())->toBe('scope_id')
-        ->and($settingsConfig->shouldUseStrictEncryption())->toBeTrue();
+        ->and($settingsConfig->shouldUseStrictEncryption())->toBeTrue()
+        ->and($settingsConfig->shouldAcceptLegacySecrets())->toBeFalse();
 });
 
 it('supports an alternative scope column and explicitly disabled strict encryption', function (): void {
@@ -48,6 +49,7 @@ it('fails boot when a present storage option is invalid', function (string $opti
         ->toThrow(InvalidArgumentException::class, $option);
 })->with([
     'nonboolean strict' => ['settings.encryption.strict', 'false'],
+    'legacy switch that is not a boolean' => ['settings.encryption.accept_legacy', 'yes'],
     'null strict' => ['settings.encryption.strict', null],
     'null scope column' => ['settings.columns.scope_id', null],
     'empty scope column' => ['settings.columns.scope_id', ''],
@@ -58,6 +60,12 @@ it('fails boot when a present storage option is invalid', function (string $opti
     'organisation key column' => ['settings.columns.scope_id', 'organisation_key'],
     'value version column' => ['settings.columns.scope_id', 'value_version'],
 ]);
+
+it('reads the legacy switch from an environment value of 0 or 1', function (string $value, bool $isAccepted): void {
+    config(['settings.encryption.accept_legacy' => $value]);
+
+    expect($this->app->make(SettingsConfig::class)->shouldAcceptLegacySecrets())->toBe($isAccepted);
+})->with([['0', false], ['1', true]]);
 
 it('accepts a scope column at the longest indexable name length', function (): void {
     $column = str_repeat('a', 63);

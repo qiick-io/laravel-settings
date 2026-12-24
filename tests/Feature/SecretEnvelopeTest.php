@@ -46,6 +46,7 @@ beforeEach(function (): void {
     $this->oldKey = random_bytes(32);
     $this->newKey = random_bytes(32);
     useSettingsEncryptionKeys($this->oldKey);
+    config(['settings.encryption.accept_legacy' => true]);
     app()->instance('envelope-settings-schema', new ArraySettingsSchema([
         Definition::string('token')->secret(),
         Definition::string('legacy')->secret(),

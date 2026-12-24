@@ -18,6 +18,7 @@
 | S14 | Import validates the complete archive before writing anything. | `SettingsArchiveTest` | Covered |
 | S15 | Settings update events and history identify a user scope by its lowercase public UUID. | `ScopeRefTest`, `SettingsChangeRecorderTest` | Covered |
 | S16 | New secret writes and deployment checks require an AES-256 cipher. | `SecretEnvelopeTest` | Covered |
-| S17 | V3 secrets authenticate the row identity. Copying ciphertext or relabelling it as v2 fails verification, and readable legacy envelopes can be upgraded in place. | `SecretEnvelopeTest`, `SettingsArchiveTest` | Covered |
+| S17 | V3 secrets authenticate the row identity. Copying ciphertext or relabelling it as v2 fails verification, and accepted legacy envelopes can be upgraded in place. | `SecretEnvelopeTest`, `SettingsArchiveTest` | Covered |
 | S18 | Organisation deletion is limited to the named organisation and respects the product's transaction boundary. | `DeleteOrganisationSettingsTest` | Covered |
+| S19 | Ciphertext the application produced for another purpose is refused as a settings secret and is not upgraded, unless the operator accepts legacy formats. | `LegacySecretRefusalTest` | Covered |
 | F1 | Older published config receives defaults and invalid options fail at boot with the key name. | `SettingsCheckTest`, `SettingsStorageConfigTest` | Covered |
