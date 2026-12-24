@@ -63,7 +63,7 @@ it('refuses application ciphertext planted as a settings secret', function (arra
 
     // Saving the secret again repairs the row.
     $settings->set(['token' => 'synthetic real secret']);
-    $this->artisan('settings:verify')->assertSuccessful();
+    $this->artisan('settings:verify')->doesntExpectOutputToContain('are refused')->assertSuccessful();
 })->with('planted application ciphertext');
 
 it('upgrades legacy secrets only while the operator accepts them', function (): void {
