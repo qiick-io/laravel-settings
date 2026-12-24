@@ -41,6 +41,9 @@ return new class implements ErasureFixture
                 'updated_by' => 'personal', 'created_at' => 'other', 'updated_at' => 'other',
                 'organisation_id' => 'other', 'organisation_key' => 'other', 'value_version' => 'other',
             ],
+            'settings_group_revisions' => [
+                'scope' => 'other', 'scope_id' => 'personal', 'organisation_key' => 'other', 'group' => 'other', 'revision' => 'other',
+            ],
             'settings_write_locks' => ['id' => 'other'],
         ];
     }
@@ -99,7 +102,7 @@ return new class implements ErasureFixture
 
     public function organisationScopedTables(): array
     {
-        return ['settings'];
+        return ['settings', 'settings_group_revisions'];
     }
 
     public function cacheKeys(ErasurePerson $person): array

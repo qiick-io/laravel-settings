@@ -84,7 +84,7 @@ Typed reads throw `InvalidArgumentException` for an undeclared key, a type or en
 
 After a `set()` or `forget()` commits, `SettingsUpdatedEvent` carries the scope, group and changed key names.
 
-Read the group's `revision($group, $scope)` before reading its edit values. Pass that revision as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSettingException` if another write changed its revision. The revision is monotonic across writes and clears. An empty group starts at zero.
+Read the group's `revision($group, $scope)` before reading its edit values. Pass that revision as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSettingException` if another write changed its revision. The revision is monotonic across writes, clears and organisation deletion. A group that was never written starts at zero, and erasing a user removes the revisions of that user's groups.
 
 `forget()` clears the stored value and advances the revision, so subsequent reads use the default. An unconditional `set()` can update several groups in one transaction.
 
@@ -138,7 +138,7 @@ Captured v2 ciphertext remains reusable in another settings row while its origin
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data | S6 |
 | A rolled-back write poisons the memo | the memo is invalidated after the outer commit only | S7 |
-| Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, scope ID, organisation ID when present, and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest` |
+| Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, scope ID, organisation ID when present, and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest`, `SettingsGroupRevisionTest` |
 | Key rotation breaks secrets | `APP_PREVIOUS_KEYS` keeps them readable; `settings:reencrypt` moves rows under the group lock | S9 |
 | An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSettingException`; non-strict reads it as absent | S10 |
 | A partial write or restore | multi-group writes, archive imports and the eraser each run in one transaction; an import validates the whole file before writing | `SettingsRuntimeTest`, `SettingsArchiveTest` |

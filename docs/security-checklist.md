@@ -9,7 +9,7 @@
 | S5 | Scope references reject unknown scopes and non-empty IDs for instance-like scopes. | `ScopeRefTest` | Covered |
 | S6 | A new request or job sees changes committed by another process. | `SettingsMemoProcessTest` | Covered |
 | S7 | Rollback preserves the last committed memoized value. | `SettingsRequestMemoTest` | Covered |
-| S8 | An outdated revision prevents a lost update. | `SettingsRuntimeTest`, `SettingsWriteRaceTest` | Covered |
+| S8 | An outdated revision prevents a lost update. | `SettingsRuntimeTest`, `SettingsWriteRaceTest`, `SettingsGroupRevisionTest` | Covered |
 | S9 | Previous keys keep secrets readable during rotation until re-encryption completes. | `SettingsRuntimeTest`, `SettingsReencryptTest`, `SettingsArchiveTest`, `SecretEnvelopeTest` | Covered |
 | S10 | Undecryptable secrets fail closed. | `SecretTest`, `SettingsRuntimeTest` | Covered |
 | S11 | Settings with the same scope and key in different organisations have separate values, revisions and memo entries. | `OrganisationSettingsTest` | Covered |

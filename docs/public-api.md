@@ -39,7 +39,7 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 `SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` returns `null`. `array()` returns `array|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
-`SettingsContract::revision($group, $scope)` returns the maximum revision stored for the group in that scope. An empty group starts at zero. Writes and clears advance the revision monotonically. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
+`SettingsContract::revision($group, $scope)` returns the revision of the group in that scope. A group that was never written starts at zero. Writes, clears and organisation deletion advance the revision monotonically. Erasing a user removes the revisions of that user's groups. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
 
@@ -55,9 +55,9 @@ A synchronous listener exception propagates from `set()`, `forget()` or the oute
 
 ### Erasure and GDPR export
 
-`SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their lowercase `$userPublicId` and clear `updated_by` on other rows the user last wrote, matched by `$userPublicId`, reported as `anonymised` in the `settings` store. With an organisation ID (a UUID, else `InvalidArgumentException`), both steps apply only to rows whose `organisation_id` is that organisation: the person's settings in it are deleted and their authorship of its rows cleared, while their global settings and other organisations stay. A dry run returns the counts without modifying either store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
+`SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their lowercase `$userPublicId` and clear `updated_by` on other rows the user last wrote, matched by `$userPublicId`, reported as `anonymised` in the `settings` store. With an organisation ID (a UUID, else `InvalidArgumentException`), both steps apply only to rows whose `organisation_id` is that organisation: the person's settings in it are deleted and their authorship of its rows cleared, while their global settings and other organisations stay. Revisions of the deleted groups are deleted too and reported as `deleted` in the `settings_group_revisions` store. A dry run returns the counts without modifying any store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
 
-`SettingsExporter::export($userId, $userPublicId, $publicIds = [], $organisationId = null)` is the GDPR Art. 15 / 20 counterpart. Both keep `$userId` and `$publicIds` for fleet signature compatibility and match user scope ownership by `$userPublicId`. Additional IDs and identifiers do not match setting rows. Store person-owned settings in the built-in `user` scope. A product that puts personal data in custom scopes owns erasure and export for those scopes. The export returns the same two store names the eraser reports:
+`SettingsExporter::export($userId, $userPublicId, $publicIds = [], $organisationId = null)` is the GDPR Art. 15 / 20 counterpart. Both keep `$userId` and `$publicIds` for fleet signature compatibility and match user scope ownership by `$userPublicId`. Additional IDs and identifiers do not match setting rows. Store person-owned settings in the built-in `user` scope. A product that puts personal data in custom scopes owns erasure and export for those scopes. The export returns the same store names the eraser reports:
 
 ```json
 {
@@ -102,6 +102,18 @@ A synchronous listener exception propagates from `set()`, `forget()` or the oute
       }
     ]
   },
+  "settings_group_revisions": {
+    "basis": "observed",
+    "rows": [
+      {
+        "scope": "user",
+        "scope_id": "e8c6c069-4527-41da-9483-c65bbdad5d6b",
+        "organisation_id": null,
+        "group": "app",
+        "revision": 3
+      }
+    ]
+  },
   "cache:settings": {
     "basis": "observed",
     "rows": []
@@ -109,7 +121,7 @@ A synchronous listener exception propagates from `set()`, `forget()` or the oute
 }
 ```
 
-Both stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. Rows in the person's own `user` scope are exported in full with `scope_id` set to the person's public UUID. Every row carries `organisation_id` (null outside an organisation). Rows the person only authored in another scope carry only `scope`, `scope_id`, `organisation_id`, `group`, `key` and `updated_at`: their value and metadata can belong to the other owner, so they are omitted just as erasure leaves the row and only clears the authorship reference. `scope_id` is the empty string for instance-like scopes and a lowercased UUID for organisation scopes; another user’s UUID and custom scope identifiers are emitted as null to protect the other owner’s identity. Every cell is a scalar or null, the fleet export row contract. A secret in the person's own scope is disclosed as `"value": null` with `"is_secret": true` and no ciphertext, so Art. 15 can see that it exists; `is_secret` is on every own-scope row and tells a withheld secret from a setting whose value is null. A row is a secret when its `encryption` marker is set or its key is declared `->secret()`, so a legacy row of a declared secret stored without the marker is never exported in plaintext. A secret row's `metadata` is null: product metadata can hold a digest of the secret. An `updated_by` reference to another person on an own-scope row is emitted as null. For non-secret rows, `value` and `metadata` are JSON text (a string holding the stored document, so the string setting `dark` is `"\"dark\""` and an object keeps its shape), or null when nothing is stored or the stored text is not valid JSON. The text is the stored document as the database returns it, never decoded and re-encoded, so numbers beyond PHP's integer or float range are not rounded. Spacing and key order can differ between database engines (MySQL reformats JSON columns), so compare decoded values, not the text. Decode it with `json_decode()` to get the value back; pass `JSON_BIGINT_AS_STRING` where large integers matter. Timestamps use RFC 3339 UTC at whole-second precision, including the `updated_at` of authored references. Internal row IDs are never exported. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID narrows the export to rows of that organisation; an invalid public or organisation UUID raises `InvalidArgumentException`. Durable data comes from the `settings` table only: the `cache:settings` store is always listed with no rows, because the memo is a per-process copy of committed rows and the export never reads it. The store stays in the result so its names match the eraser's, which still forgets the memo. There are no persistent cache keys: memo identities are process-local, so no version segment is needed.
+All stores are `observed`: the package cannot tell whether an application or the person supplied a value, so the export serves an access request in full and leaves the portability decision to the operator. Rows in the person's own `user` scope are exported in full with `scope_id` set to the person's public UUID. Every row carries `organisation_id` (null outside an organisation). Rows the person only authored in another scope carry only `scope`, `scope_id`, `organisation_id`, `group`, `key` and `updated_at`: their value and metadata can belong to the other owner, so they are omitted just as erasure leaves the row and only clears the authorship reference. `scope_id` is the empty string for instance-like scopes and a lowercased UUID for organisation scopes; another user’s UUID and custom scope identifiers are emitted as null to protect the other owner’s identity. Every cell is a scalar or null, the fleet export row contract. A secret in the person's own scope is disclosed as `"value": null` with `"is_secret": true` and no ciphertext, so Art. 15 can see that it exists; `is_secret` is on every own-scope row and tells a withheld secret from a setting whose value is null. A row is a secret when its `encryption` marker is set or its key is declared `->secret()`, so a legacy row of a declared secret stored without the marker is never exported in plaintext. A secret row's `metadata` is null: product metadata can hold a digest of the secret. An `updated_by` reference to another person on an own-scope row is emitted as null. For non-secret rows, `value` and `metadata` are JSON text (a string holding the stored document, so the string setting `dark` is `"\"dark\""` and an object keeps its shape), or null when nothing is stored or the stored text is not valid JSON. The text is the stored document as the database returns it, never decoded and re-encoded, so numbers beyond PHP's integer or float range are not rounded. Spacing and key order can differ between database engines (MySQL reformats JSON columns), so compare decoded values, not the text. Decode it with `json_decode()` to get the value back; pass `JSON_BIGINT_AS_STRING` where large integers matter. Timestamps use RFC 3339 UTC at whole-second precision, including the `updated_at` of authored references. Internal row IDs are never exported. The exporter takes no lock, writes nothing and dispatches no event. An organisation ID narrows the export to rows of that organisation; an invalid public or organisation UUID raises `InvalidArgumentException`. Durable data comes from the `settings` table only: the `cache:settings` store is always listed with no rows, because the memo is a per-process copy of committed rows and the export never reads it. The store stays in the result so its names match the eraser's, which still forgets the memo. There are no persistent cache keys: memo identities are process-local, so no version segment is needed.
 
 ### Organisation deletion
 
@@ -119,7 +131,7 @@ When permanently deleting an organisation, resolve `DeleteOrganisationSettingsAc
 $deletedRows = app(\Qiick\Settings\Actions\DeleteOrganisationSettingsAction::class)->execute($organisationPublicId);
 ```
 
-The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
+The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. The revision of each of the organisation's own groups stays, advanced by one, so a form opened before the deletion is stale if the UUID is written again. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
 
 ## Configuration
 
@@ -128,7 +140,7 @@ Publish `config/settings.php` with the `settings-config` tag.
 - `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`. The environment strings `0` and `1` are accepted as `false` and `true`.
 
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
-- `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage both settings tables.
+- `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage all three settings tables.
 - `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
 
 ## Commands
@@ -145,7 +157,7 @@ New archive formats can be added under a new version while retaining version-2 e
 
 ## Storage
 
-When `settings.migrations.load` is enabled, the package creates the `settings` and `settings_write_locks` tables. See the [reference schema](reference-schema.md).
+When `settings.migrations.load` is enabled, the package creates the `settings`, `settings_group_revisions` and `settings_write_locks` tables. See the [reference schema](reference-schema.md).
 
 ## Deprecation policy
 

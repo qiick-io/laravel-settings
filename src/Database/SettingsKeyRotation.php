@@ -75,12 +75,14 @@ final readonly class SettingsKeyRotation
             $replacement = $this->replacement($latest, $scope, $currentMarker, isDryRun: false);
 
             if ($replacement['encrypted'] !== null) {
+                $nextRevision = SettingsTable::nextRevision($revision);
                 $query->toBase()->update([
                     'value' => json_encode($replacement['encrypted']['ciphertext'], JSON_THROW_ON_ERROR),
                     'encryption' => $replacement['encrypted']['encryption'],
-                    'revision' => SettingsTable::nextRevision($revision),
+                    'revision' => $nextRevision,
                     'updated_at' => Date::now('UTC')->toDateTimeString(),
                 ]);
+                $this->table->storeRevision($scope, $group, $nextRevision);
                 $connection->afterCommit(fn () => $this->memo->forget($scope, $group));
             }
 

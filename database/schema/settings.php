@@ -12,6 +12,7 @@ $caseExactCollation = $connection instanceof MySqlConnection
     ? ($connection->isMaria() ? 'utf8mb4_nopad_bin' : 'utf8mb4_0900_bin')
     : null;
 $settingsKey = ['scope', $scopeIdColumn, 'organisation_key', 'group', 'key'];
+$groupKey = ['scope', 'scope_id', 'organisation_key', 'group'];
 $caseExactColumns = $caseExactCollation === null
     ? []
     : array_fill_keys($settingsKey, ['collation' => $caseExactCollation]);
@@ -40,6 +41,21 @@ return [
             'primary' => [['id']],
             'unique' => [$settingsKey],
             'index' => [['organisation_id'], ['updated_by']],
+        ],
+    ],
+    'settings_group_revisions' => [
+        'missing' => 'The settings group revisions table is missing. Run php artisan migrate.',
+        'nullability' => array_fill_keys(['scope', 'scope_id', 'organisation_key', 'group', 'revision'], false),
+        'attributes' => $caseExactCollation === null
+            ? []
+            : array_fill_keys($groupKey, ['collation' => $caseExactCollation]),
+        'minimumWidths' => [
+            'scope_id' => StorageIdentifier::MAX_SCOPE_ID_LENGTH,
+            'group' => StorageIdentifier::MAX_GROUP_LENGTH,
+        ],
+        'indexes' => [
+            'primary' => [$groupKey],
+            'index' => [['organisation_key']],
         ],
     ],
     'settings_write_locks' => [
