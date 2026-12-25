@@ -143,7 +143,7 @@ While `settings.encryption.accept_legacy` is on, a person who can write to the d
 | A declared secret is stored in plaintext | writes encrypt (`encryption = v3:<cipher>:<key id>`). `settings:verify` fails on a plaintext row | S3 |
 | Ciphertext is copied into another settings row | v3 authenticates the row identity | S17 |
 | Another value the application encrypted is planted as a settings secret | the unbound `v2` and `laravel-v1` formats are refused unless the operator turns on `settings.encryption.accept_legacy`. `settings:verify` reports such rows | S19 |
-| Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
+| Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes. `set()` accepts every declared key of that scope, in any group: pass only the keys the form may change, never the whole request | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data and at most five seconds old in a longer-lived instance | S6 |
 | A rolled-back write poisons the memo | the memo is invalidated after the outer commit only | S7 |
