@@ -85,3 +85,13 @@ it('upgrades legacy secrets only while the operator accepts them', function (): 
     $this->artisan('settings:verify')->assertSuccessful();
     expect(app(SettingsContract::class)->secret('token')?->reveal())->toBe('synthetic legacy secret');
 });
+
+it('does not call a damaged current secret a legacy one', function (): void {
+    app(SettingsContract::class)->set(['token' => 'synthetic secret']);
+    DB::table('settings')->update(['value' => '"synthetic damaged ciphertext"']);
+
+    $this->artisan('settings:reencrypt')
+        ->expectsOutput('1 encrypted settings rows could not be read.')
+        ->doesntExpectOutputToContain('legacy encryption format')
+        ->assertFailed();
+});

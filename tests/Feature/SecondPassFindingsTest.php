@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Date;
@@ -55,6 +56,43 @@ it('writes a user setting when an erasure committed after the caller transaction
 
     expect($settings->string('theme', $user))->toBe('light');
 })->skip(fn (): bool => ! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true), 'The snapshot read is specific to InnoDB.');
+
+it('restores the revision row when it disappears between the check and the lock', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['theme' => 'dark']);
+    $isDeleted = false;
+
+    // The check still sees the row, as an older InnoDB snapshot does after an erasure committed.
+    DB::listen(function (QueryExecuted $query) use (&$isDeleted): void {
+        if (! $isDeleted && str_contains($query->sql, 'exists') && str_contains($query->sql, 'settings_group_revisions')) {
+            $isDeleted = true;
+            DB::table('settings_group_revisions')->delete();
+        }
+    });
+    $settings->set(['theme' => 'light']);
+
+    expect($isDeleted)->toBeTrue()
+        ->and($settings->string('theme'))->toBe('light')
+        ->and((int) DB::table('settings_group_revisions')->value('revision'))->toBe(2);
+});
+
+it('creates a missing revision row before it locks it and inserts nothing for an existing one', function (): void {
+    $settings = app(SettingsContract::class);
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        if (str_contains($query->sql, 'settings_group_revisions')) {
+            $statements[] = strtok($query->sql, ' ');
+        }
+    });
+
+    // A locking read of a missing row takes a gap lock on InnoDB, and two first writers then deadlock.
+    $settings->set(['theme' => 'dark']);
+    expect($statements)->toBe(['select', 'insert', 'select', 'update']);
+
+    $statements = [];
+    $settings->set(['theme' => 'light']);
+    expect($statements)->toBe(['select', 'select', 'update']);
+});
 
 it('drops memo entries that expired instead of holding them for the life of the instance', function (): void {
     $userId = '0193bbbb-0000-7000-8000-000000000002';
