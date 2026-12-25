@@ -32,6 +32,9 @@ final readonly class SettingsArchive
     // Version 1 predates organisations and value versions; its rows restore with neither.
     private const int FIRST_ARCHIVE_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
+    // A stored value may use all 512 levels that json_validate() accepts, and the row object adds one.
+    private const int MAX_ROW_DEPTH = 513; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     private const int INSERT_CHUNK_SIZE = 50; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(
@@ -156,7 +159,7 @@ final readonly class SettingsArchive
     private function decodedRow(#[SensitiveParameter] string $json, int $version): stdClass
     {
         try {
-            $row = json_decode($json, flags: JSON_THROW_ON_ERROR);
+            $row = json_decode($json, depth: self::MAX_ROW_DEPTH, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             // json_decode()'s own trace frame records the row, secrets included, so its exception never leaves.
             throw new InvalidArgumentException('The settings archive is not valid JSON.');
