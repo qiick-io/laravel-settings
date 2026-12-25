@@ -100,7 +100,7 @@ Do not copy settings into your own properties or statics in a singleton: the pac
 
 ## User erasure
 
-Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings (global and per organisation), clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. With an organisation ID it does the same only for rows of that organisation, which serves removing a person from one organisation. See the [public API](docs/public-api.md#classes) for arguments and reporting.
+Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings (global and per organisation), clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. With an organisation ID it does the same only for rows of that organisation, which serves removing a person from one organisation. Stop the user's writes first: a write that races the erasure succeeds after it and stores new data. See the [public API](docs/public-api.md#classes) for arguments and reporting.
 
 ## Maintenance commands
 
