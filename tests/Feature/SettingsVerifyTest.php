@@ -12,6 +12,7 @@ use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Database\SettingsVerification;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
+use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -24,7 +25,7 @@ enum VerifiedSettingsPolicy: string
 beforeEach(function (): void {
     config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app()->instance('verification-settings-schema', new ArraySettingsSchema([
-        Definition::string('name'),
+        Definition::string('name')->scopes('instance', 'organisation'),
         Definition::string('token')->secret(),
         Definition::string('secondary')->secret(),
         Definition::enum('policy', VerifiedSettingsPolicy::class),
@@ -117,11 +118,11 @@ it('fails verification for rows that cannot round-trip through the declared sett
         ->assertExitCode(1);
 })->with(['"invalid backing value"', '9', 'false']);
 
-it('fails verification without printing stored values or undeclared identifiers', function (): void {
+it('fails verification without printing stored values', function (): void {
     DB::table('settings')->insert([
         ['scope' => 'instance', 'group' => 'app', 'key' => 'token', 'value' => '"synthetic plaintext"', 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
         ['scope' => 'instance', 'group' => 'app', 'key' => 'secondary', 'value' => '"synthetic invalid ciphertext"', 'encryption' => 'laravel-v1', 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
-        ['scope' => 'instance', 'group' => 'app', 'key' => 'synthetic undeclared identifier', 'value' => null, 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
+        ['scope' => 'instance', 'group' => 'app', 'key' => 'undeclared identifier', 'value' => '"synthetic orphan"', 'encryption' => null, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00'],
     ]);
 
     $this->artisan('settings:verify')
@@ -174,4 +175,58 @@ it('decodes JSON integers beyond PHP_INT_MAX without rounding them to floats', f
 
     expect($verification->json($row, 'value')->count)->toBe('9223372036854775809')
         ->and($verification->json($row, 'metadata'))->toBe('9223372036854775809');
+});
+
+it('lists every failing row with its identity and reason but no value', function (array $row, string $reason): void {
+    $row += ['scope' => 'instance', 'scope_id' => '', 'group' => 'app', 'value' => '"synthetic value"', 'encryption' => null, 'value_version' => 1];
+    $id = DB::table('settings')->insertGetId([...$row, 'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00']);
+    app(SettingsContract::class)->set(['name' => 'synthetic valid row'], ScopeRef::organisation('0197a3c2-0000-7000-8000-000000000001'));
+
+    $this->artisan('settings:verify')
+        ->expectsOutput(json_encode([
+            'id' => $id, 'group' => $row['group'], 'key' => $row['key'], 'scope' => $row['scope'],
+            'scope_id' => $row['scope_id'], 'organisation_id' => null, 'reason' => $reason,
+        ], JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_UNESCAPED_SLASHES))
+        ->expectsOutput('1 settings rows failed verification.')
+        ->doesntExpectOutputToContain('synthetic')
+        ->assertExitCode(1);
+})->with([
+    'undeclared key with a console tag' => [['key' => "orphan/<error>\e[31m"], 'The key is not declared.'],
+    'other group' => [['key' => 'name', 'group' => 'other'], 'The key is declared in another group.'],
+    'invalid scope' => [['key' => 'name', 'scope_id' => '42'], 'An instance-like settings scope requires an empty identifier.'],
+    'undeclared scope' => [['key' => 'name', 'scope' => 'user', 'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b'], 'The key is not declared for this scope.'],
+    'invalid JSON' => [['key' => 'name', 'value' => 'synthetic {'], 'The stored value is not valid JSON.'],
+    'plaintext secret' => [['key' => 'token'], 'The secret is stored without encryption.'],
+    'newer value version' => [['key' => 'name', 'value_version' => 2], 'Stored setting name has an unknown value version.'],
+    'wrong type' => [['key' => 'name', 'value' => '9'], 'The stored value does not match the declared type.'],
+    'encrypted plain setting' => [['key' => 'name', 'encryption' => 'v3:aes-256-cbc:0000000000000000'], 'The value is encrypted but the key is not declared as a secret.'],
+    'unknown format' => [['key' => 'token', 'encryption' => 'synthetic-format'], 'The encryption format is unknown.'],
+    'no ciphertext' => [['key' => 'token', 'value' => null, 'encryption' => 'v3:aes-256-cbc:0000000000000000'], 'The secret has no ciphertext.'],
+    'missing key' => [['key' => 'token', 'encryption' => 'v3:aes-256-cbc:0000000000000000'], 'No configured APP_KEY or APP_PREVIOUS_KEYS entry matches the settings secret.'],
+    'damaged ciphertext' => [['key' => 'token', 'encryption' => 'laravel-v1'], 'The settings secret could not be decrypted.'],
+]);
+
+it('lists legacy secrets with the reason they fail', function (bool $isAccepted, string $reason): void {
+    config(['settings.encryption.accept_legacy' => $isAccepted]);
+    DB::table('settings')->insert([
+        'scope' => 'instance', 'group' => 'app', 'key' => 'token',
+        'value' => json_encode(app(StringEncrypter::class)->encryptString('synthetic secret'), JSON_THROW_ON_ERROR),
+        'encryption' => 'laravel-v1',
+        'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
+    ]);
+
+    $this->artisan('settings:verify')->expectsOutputToContain('"key":"token","scope":"instance","scope_id":"","organisation_id":null,"reason":"'.$reason.'"')->assertFailed();
+})->with([
+    'accepted' => [true, 'The secret uses legacy encryption without row binding.'],
+    'refused' => [false, 'The secret uses a refused legacy encryption format.'],
+]);
+
+it('reports an unusable application key as the reason a secret fails', function (): void {
+    app(SettingsContract::class)->set(['token' => 'synthetic secret']);
+    config(['app.key' => '']);
+    app()->forgetInstance('encrypter');
+
+    $this->artisan('settings:verify')
+        ->expectsOutputToContain('"reason":"The application encryption key or cipher is not usable."')
+        ->assertFailed();
 });

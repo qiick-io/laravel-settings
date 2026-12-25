@@ -291,7 +291,7 @@ final readonly class SettingsArchive
     /** @param array<array-key, Definition> $definitions */
     private function verifyForTransfer(#[SensitiveParameter] Setting $row, array $definitions): void
     {
-        if (! $this->verification->isValid($row, $definitions, mustUseCurrentKey: true)) {
+        if ($this->verification->failureReason($row, $definitions, mustUseCurrentKey: true) !== null) {
             throw new InvalidArgumentException('A settings row did not pass transfer verification.');
         }
     }

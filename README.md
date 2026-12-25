@@ -104,7 +104,7 @@ Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's er
 
 ## Maintenance commands
 
-`settings:verify` checks declared keys, scopes and stored encryption and flags secrets that still need row binding.
+`settings:verify` checks declared keys, scopes and stored encryption and flags secrets that still need row binding. It prints each failing row as one JSON line with its ID, group, key, scope and reason, never its value.
 
 ### Encryption format and key rotation
 

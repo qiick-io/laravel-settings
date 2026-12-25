@@ -623,7 +623,7 @@ it('exports and imports a store far larger than the memory it uses', function ()
             $archive->export(static fn (string $json) => fwrite($stream, $json));
             fclose($stream);
         });
-        $verifyPeak = $peakOf(fn () => app(SettingsVerification::class)->inspect());
+        $verifyPeak = $peakOf(fn () => app(SettingsVerification::class)->inspect(fn () => null));
         DB::table('settings')->delete();
         $importPeak = $peakOf(fn () => expect($archive->restore($file, false))->toBe($rowCount));
 
