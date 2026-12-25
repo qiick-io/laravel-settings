@@ -13,6 +13,7 @@ use Qiick\Settings\Database\SettingsVerification;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
+use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -195,7 +196,6 @@ it('lists every failing row with its identity and reason but no value', function
     'other group' => [['key' => 'name', 'group' => 'other'], 'The key is declared in another group.'],
     'invalid scope' => [['key' => 'name', 'scope_id' => '42'], 'An instance-like settings scope requires an empty identifier.'],
     'undeclared scope' => [['key' => 'name', 'scope' => 'user', 'scope_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b'], 'The key is not declared for this scope.'],
-    'invalid JSON' => [['key' => 'name', 'value' => 'synthetic {'], 'The stored value is not valid JSON.'],
     'plaintext secret' => [['key' => 'token'], 'The secret is stored without encryption.'],
     'newer value version' => [['key' => 'name', 'value_version' => 2], 'Stored setting name has an unknown value version.'],
     'wrong type' => [['key' => 'name', 'value' => '9'], 'The stored value does not match the declared type.'],
@@ -229,4 +229,15 @@ it('reports an unusable application key as the reason a secret fails', function 
     $this->artisan('settings:verify')
         ->expectsOutputToContain('"reason":"The application encryption key or cipher is not usable."')
         ->assertFailed();
+});
+
+it('names invalid JSON as the reason without quoting it', function (): void {
+    // Server engines refuse invalid JSON in a JSON column, so the row is built in memory.
+    $row = (new Setting)->setRawAttributes([
+        'scope' => 'instance', 'scope_id' => '', 'organisation_id' => null, 'group' => 'app', 'key' => 'name',
+        'value' => 'synthetic {', 'encryption' => null, 'value_version' => 1,
+    ], sync: true);
+
+    expect(app(SettingsVerification::class)->failureReason($row, app(DefinitionRegistry::class)->definitions()))
+        ->toBe('The stored value is not valid JSON.');
 });
