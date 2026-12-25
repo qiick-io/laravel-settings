@@ -56,7 +56,7 @@ final class CheckSettingsCommand extends Command
                     $this->error(OutputFormatter::escape($problem));
                 }
 
-                $this->error('The live settings schema needs attention. See https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#upgrading-from-a-beta.');
+                $this->error('The live settings schema needs attention. Run the pending migrations, then see the section for the version you upgraded from in https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md.');
 
                 return self::FAILURE;
             }

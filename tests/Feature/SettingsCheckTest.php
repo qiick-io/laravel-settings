@@ -25,7 +25,7 @@ it('registers the settings deploy check in Artisan', function (): void {
 it('reports when the settings table is missing', function (): void {
     $this->artisan('settings:check')
         ->expectsOutput('The settings table is missing.')
-        ->expectsOutputToContain('https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#upgrading-from-a-beta')
+        ->expectsOutputToContain('https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md')
         ->doesntExpectOutputToContain('migrate:fresh')
         ->assertExitCode(1);
 });
@@ -36,7 +36,7 @@ it('reports a beta settings table without the current columns', function (): voi
     try {
         $this->artisan('settings:check')
             ->expectsOutputToContain('Column [settings.organisation_id] is missing')
-            ->expectsOutputToContain('UPGRADING.md#upgrading-from-a-beta')
+            ->expectsOutputToContain('UPGRADING.md')
             ->assertExitCode(1);
     } finally {
         Schema::drop('settings');
@@ -66,7 +66,7 @@ it('rejects live schema drift after the migration was recorded', function (Closu
 
         $this->artisan('settings:check')
             ->expectsOutputToContain($diagnostic)
-            ->expectsOutputToContain('UPGRADING.md#upgrading-from-a-beta')
+            ->expectsOutputToContain('UPGRADING.md')
             ->assertExitCode(1);
     } finally {
         $this->artisan('migrate:rollback')->assertSuccessful();

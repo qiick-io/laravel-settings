@@ -38,6 +38,10 @@ final class ReencryptSettingsCommand extends Command
         if ($result['unreadable'] > 0) {
             $this->error("{$result['unreadable']} encrypted settings rows could not be read.");
 
+            if ($result['refused'] > 0) {
+                $this->line("{$result['refused']} of them use a legacy encryption format, refused while settings.encryption.accept_legacy is off. If they come from an upgrade, see https://github.com/qiick-io/laravel-settings/blob/develop/UPGRADING.md#legacy-secrets. If not, treat them as tampered with.");
+            }
+
             return self::FAILURE;
         }
 

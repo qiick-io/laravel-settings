@@ -82,9 +82,11 @@ final readonly class SettingsConfig
     {
         // Laravel's env() casts true/false, but leaves 0 and 1 as strings. Operators
         // commonly write those in .env, and a published copy still calls env() itself.
+        // A variable left blank (`NAME=`) arrives as an empty string and means "not set".
         return match ($this->config->get($key, $default)) {
             '0' => false,
             '1' => true,
+            '' => $default,
             default => $this->bool($key, $default),
         };
     }

@@ -54,6 +54,7 @@ it('refuses application ciphertext planted as a settings secret', function (arra
     foreach ([true, false] as $isDryRun) {
         $this->artisan('settings:reencrypt', ['--dry-run' => $isDryRun])
             ->expectsOutput('1 encrypted settings rows could not be read.')
+            ->expectsOutputToContain('1 of them use a legacy encryption format, refused while settings.encryption.accept_legacy is off.')
             ->assertFailed();
     }
 
@@ -66,12 +67,16 @@ it('refuses application ciphertext planted as a settings secret', function (arra
 })->with('planted application ciphertext');
 
 it('upgrades legacy secrets only while the operator accepts them', function (): void {
+    $ciphertext = json_encode(app(Encrypter::class)->encryptString('synthetic legacy secret'), JSON_THROW_ON_ERROR);
     DB::table('settings')->insert([
         'scope' => 'instance', 'group' => 'app', 'key' => 'token', 'encryption' => 'laravel-v1',
-        'value' => json_encode(app(Encrypter::class)->encryptString('synthetic legacy secret'), JSON_THROW_ON_ERROR),
+        'value' => $ciphertext,
         'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
     ]);
     config(['settings.encryption.accept_legacy' => true]);
+    DB::table('settings')->update(['value' => '"synthetic damaged ciphertext"']);
+    $this->artisan('settings:reencrypt')->doesntExpectOutputToContain('legacy encryption format')->assertFailed();
+    DB::table('settings')->update(['value' => $ciphertext]);
     $this->artisan('settings:check')->expectsOutputToContain('settings.encryption.accept_legacy is on.')->assertSuccessful();
     $this->artisan('settings:reencrypt')->expectsOutput('Re-encrypted 1 settings rows.')->assertSuccessful();
 
