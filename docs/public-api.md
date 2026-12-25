@@ -139,18 +139,22 @@ $deletedRows = app(\Qiick\Settings\Actions\DeleteOrganisationSettingsAction::cla
 
 The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. The revision of each of the organisation's own groups stays, advanced by one, so a form opened before the deletion is stale if the UUID is written again. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
 
-Inside a PostgreSQL transaction at `REPEATABLE READ` or `SERIALIZABLE` that already ran a query, deletion and erasure can fail if another writer commits meanwhile. Retry the whole transaction.
+### Isolation levels and retries
+
+The supported isolation levels are the engines' defaults: `REPEATABLE READ` on MySQL and MariaDB, `READ COMMITTED` on PostgreSQL. At a higher level (PostgreSQL `REPEATABLE READ` or `SERIALIZABLE`, MySQL and MariaDB `SERIALIZABLE`), concurrent writes, erasures and organisation deletions can fail with a serialization error or a deadlock, and the caller must retry.
+
+`set()` and `forget()` retry a deadlock up to three times when they open the transaction themselves. Inside your own transaction the package cannot retry: pass `attempts` to `DB::transaction()` so that Laravel runs the whole transaction again. Erasure and organisation deletion do not retry. They wrap database errors in a `RuntimeException`, which `attempts` does not recognise, so catch it and run your transaction again.
 
 ## Configuration
 
 Publish `config/settings.php` with the `settings-config` tag.
 
-- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`. The environment strings `0` and `1` are accepted as `false` and `true`.
+- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`. The environment strings `0` and `1` are accepted as `false` and `true`, and a blank value means the default.
 
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage all three settings tables.
 - `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
-- `settings.encryption.accept_legacy` accepts secrets in the unbound `v2` and `laravel-v1` formats. Reads `SETTINGS_ACCEPT_LEGACY_SECRETS` and defaults to `false`. The environment strings `0` and `1` are accepted. Turn it on only to upgrade such secrets with `settings:reencrypt`.
+- `settings.encryption.accept_legacy` accepts secrets in the unbound `v2` and `laravel-v1` formats. Reads `SETTINGS_ACCEPT_LEGACY_SECRETS` and defaults to `false`. The environment strings `0` and `1` are accepted, and a blank value means the default. Turn it on only to upgrade such secrets with `settings:reencrypt`.
 
 ## Commands
 
