@@ -22,11 +22,14 @@ use Throwable;
  */
 final class SettingsGroupMemo
 {
+    // Line coverage never records a constant declaration, so Pest reports its mutants as uncovered; the memo
+    // tests pin the lifetime at four and five seconds.
     private const int LIFETIME_SECONDS = 5; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     /** @var array<string, array<array-key, array{rows: Collection<array-key, Setting>, readTime: int}>> with the Unix time each group was read */
     private array $groups = [];
 
+    // Any start value this far in the past is not fresh, so the first stored entry prunes either way.
     private int $lastPruneTime = 0; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(

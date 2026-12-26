@@ -31,6 +31,8 @@ use SensitiveParameter;
 final readonly class SettingsWriter
 {
     // MariaDB refuses JSON with 32 levels, the smallest limit of the supported engines. Reads accept deeper stored values.
+    // Line coverage never records a constant declaration, so Pest reports mutants of these values as uncovered;
+    // the write tests pin the depth limit and the lock wait error code.
     private const int MAX_JSON_DEPTH = 31; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     private const int INNODB_LOCK_WAIT_TIMEOUT = 1205; // @pest-mutate-ignore: IncrementInteger,DecrementInteger

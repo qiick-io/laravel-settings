@@ -37,7 +37,7 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 Moving a definition to another group does not move its stored rows. Reads then return the default, `settings:verify` counts the old rows as invalid and `settings:export` refuses them. Read the values before the change and write them again after it. Do not update the `group` column in SQL: a secret is encrypted for its group.
 
-`Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
+`Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value. An `(array)` cast or `var_export()` cannot be intercepted and shows the ciphertext, the encryption marker and the row identity, never the plaintext.
 
 `SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` returns `null`. `array()` returns `array|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 

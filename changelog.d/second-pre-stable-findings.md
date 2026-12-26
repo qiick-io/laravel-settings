@@ -13,4 +13,4 @@
 
 ### Upgrade notes
 
-- If `1.0.0-rc.5` or older erased users after the `settings_group_revisions` table existed, remove the rows it left. See [UPGRADING.md](UPGRADING.md#100-rc6-to-the-next-release).
+- If `1.0.0-rc.5` or older erased users after the `settings_group_revisions` table existed, remove the rows it left. See [UPGRADING.md](UPGRADING.md#100-rc6-to-100-rc7).

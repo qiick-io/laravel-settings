@@ -85,6 +85,7 @@ final class SettingsArchiveReader
                 throw $this->invalidDocument();
             }
 
+            // The duplicate check uses isset(), which only sees the key, so any stored value would do.
             $names[$name] = true; // @pest-mutate-ignore: TrueToFalse
             $this->expect(':');
 

@@ -4,7 +4,7 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
-## 1.0.0-rc.6 to the next release
+## 1.0.0-rc.6 to 1.0.0-rc.7
 
 Run `composer update qiick/laravel-settings`. There is no schema, migration or config change.
 
@@ -33,7 +33,7 @@ On MySQL and MariaDB, write `` `group` `` instead of `"group"`. With a custom `s
 
 Then run `composer update qiick/laravel-settings`, `php artisan migrate` before the new code serves requests, and `php artisan settings:check`.
 
-**Group revisions table.** The new migration creates `settings_group_revisions` and changes no existing row. Existing groups keep their revision without a backfill, and the previous release keeps working on the migrated database, so a rollback of the code needs no schema change. Erasures that the previous release runs on the migrated database leave rows in the new table: see [the next section up](#100-rc6-to-the-next-release). During a rolling deploy on MySQL or MariaDB, avoid `set()` with `expectedRevision` inside your own transaction: a transaction that read settings before a writer on the previous release committed can miss that writer's revision.
+**Group revisions table.** The new migration creates `settings_group_revisions` and changes no existing row. Existing groups keep their revision without a backfill, and the previous release keeps working on the migrated database, so a rollback of the code needs no schema change. Erasures that the previous release runs on the migrated database leave rows in the new table: see [the next section up](#100-rc6-to-100-rc7). During a rolling deploy on MySQL or MariaDB, avoid `set()` with `expectedRevision` inside your own transaction: a transaction that read settings before a writer on the previous release committed can miss that writer's revision.
 
 **Product-managed tables.** A product with `settings.migrations.load` set to `false` adds the table in its own migration. Copy the [package migration](database/migrations/2026_12_24_000000_create_settings_group_revisions_table.php). The column is always `scope_id` here, whatever `settings.columns.scope_id` names.
 
