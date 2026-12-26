@@ -66,6 +66,12 @@ final readonly class SettingsTable
         $revision = $row->lockForUpdate()->value('revision');
 
         if ($revision === null) {
+            // An erasure committed after the snapshot of this transaction, which still shows the deleted row.
+            $row->insertOrIgnore($this->groupIdentity($scope, $group));
+            $revision = $row->lockForUpdate()->value('revision');
+        }
+
+        if ($revision === null) {
             throw new RuntimeException('A settings group revision row is unavailable. Ensure the settings group revisions table is writable.');
         }
 

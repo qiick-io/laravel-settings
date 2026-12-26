@@ -4,13 +4,40 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.6 to 1.0.0-rc.7
+
+Run `composer update qiick/laravel-settings`. There is no schema, migration or config change.
+
+**Erasures that ran on `1.0.0-rc.5` or older.** Those releases do not know the `settings_group_revisions` table. If one of them erased a user or deleted an organisation after the table existed (on a node that was not updated yet during a rolling deploy, or after a rollback), the user's UUID is still in that table. Once every node runs the new release, repeat those erasures, or remove all such rows at once:
+
+```sql
+DELETE FROM settings_group_revisions
+WHERE scope <> 'organisation'
+  AND (scope = 'user' OR organisation_key <> '')
+  AND NOT EXISTS (
+    SELECT 1 FROM settings
+    WHERE settings.scope = settings_group_revisions.scope
+      AND settings.scope_id = settings_group_revisions.scope_id
+      AND settings.organisation_key = settings_group_revisions.organisation_key
+      AND settings."group" = settings_group_revisions."group"
+  );
+```
+
+On MySQL and MariaDB, write `` `group` `` instead of `"group"`. With a custom `settings.columns.scope_id`, use that name in `settings.scope_id`. The statement keeps the revisions of groups that still have settings, and those of an organisation's own groups.
+
+**Blank environment values.** `SETTINGS_MIGRATIONS_LOAD=` and `SETTINGS_ACCEPT_LEGACY_SECRETS=` without a value now mean the default. They stopped the boot before.
+
+**`settings:verify` output.** The command now prints one JSON line for each failing row before the counts. The exit codes are unchanged. Update scripts that parse the output. For a user scope, `scope_id` is the user's `public_id`, so treat stored output as personal data.
+
+**Writes that race an erasure.** On MySQL and MariaDB, a `set()` or `forget()` that waits for an erasure now succeeds after it instead of failing, as on the other engines, and stores new data. Stop the user's writes before you call the eraser: see [Erasure and GDPR export](docs/public-api.md#erasure-and-gdpr-export).
+
 ## 1.0.0-rc.5 to 1.0.0-rc.6
 
 **Before you upgrade, run `php artisan settings:verify` on `1.0.0-rc.5`.** The new version no longer reads secrets in the legacy `v2` and `laravel-v1` formats. If the command reports secrets without row binding, run `php artisan settings:reencrypt` on `1.0.0-rc.5` and verify again. Release candidates only write `v3`, so this affects stores that started on a beta or that a product adopted. If you have already upgraded, follow [Legacy secrets](#legacy-secrets).
 
 Then run `composer update qiick/laravel-settings`, `php artisan migrate` before the new code serves requests, and `php artisan settings:check`.
 
-**Group revisions table.** The new migration creates `settings_group_revisions` and changes no existing row. Existing groups keep their revision without a backfill, and the previous release keeps working on the migrated database, so a rollback of the code needs no schema change. During a rolling deploy on MySQL or MariaDB, avoid `set()` with `expectedRevision` inside your own transaction: a transaction that read settings before a writer on the previous release committed can miss that writer's revision.
+**Group revisions table.** The new migration creates `settings_group_revisions` and changes no existing row. Existing groups keep their revision without a backfill, and the previous release keeps working on the migrated database, so a rollback of the code needs no schema change. Erasures that the previous release runs on the migrated database leave rows in the new table: see [the next section up](#100-rc6-to-100-rc7). During a rolling deploy on MySQL or MariaDB, avoid `set()` with `expectedRevision` inside your own transaction: a transaction that read settings before a writer on the previous release committed can miss that writer's revision.
 
 **Product-managed tables.** A product with `settings.migrations.load` set to `false` adds the table in its own migration. Copy the [package migration](database/migrations/2026_12_24_000000_create_settings_group_revisions_table.php). The column is always `scope_id` here, whatever `settings.columns.scope_id` names.
 

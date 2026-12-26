@@ -37,7 +37,7 @@ Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class
 
 Moving a definition to another group does not move its stored rows. Reads then return the default, `settings:verify` counts the old rows as invalid and `settings:export` refuses them. Read the values before the change and write them again after it. Do not update the `group` column in SQL: a secret is encrypted for its group.
 
-`Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value.
+`Secret::reveal()` returns plaintext to the caller. Normal string, JSON, debugger and PHP serialization representations redact the value. An `(array)` cast or `var_export()` cannot be intercepted and shows the ciphertext, the encryption marker and the row identity, never the plaintext.
 
 `SettingsContract` typed reads throw `InvalidArgumentException` for an undeclared key, a getter or enum class that differs from the definition, or a scope the definition does not allow. For a valid read, a missing value uses the declared default. `bool()` returns `bool`: a null boolean default reads as `false`, while `all()` returns `null`. `array()` returns `array|null`. An invalid stored non-secret value also uses the declared default and reports `SettingTypeMismatchException`.
 
@@ -62,6 +62,8 @@ A synchronous listener exception propagates from `set()`, `forget()` or the oute
 ### Erasure and GDPR export
 
 `SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their lowercase `$userPublicId` and clear `updated_by` on other rows the user last wrote, matched by `$userPublicId`, reported as `anonymised` in the `settings` store. With an organisation ID (a UUID, else `InvalidArgumentException`), both steps apply only to rows whose `organisation_id` is that organisation: the person's settings in it are deleted and their authorship of its rows cleared, while their global settings and other organisations stay. Revisions of the deleted groups are deleted too and reported as `deleted` in the `settings_group_revisions` store. A dry run returns the counts without modifying any store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
+
+**Stop the user's writes before you erase them.** The eraser holds the write locks only until its transaction ends. A `set()` or `forget()` that waits for them, or starts later, succeeds on every engine. It stores new settings for the erased user, or their UUID in `updated_by` when they change another scope. Before you call the eraser, block the user's sign-in, end their sessions, revoke their API keys and tokens, and stop their queued jobs. Afterwards, refuse writes for that UUID. If a write may still have run, erase the user again: a second erasure is safe. The same applies to a user's settings in one organisation when you remove them from it.
 
 `SettingsExporter::export($userId, $userPublicId, $publicIds = [], $organisationId = null)` is the GDPR Art. 15 / 20 counterpart. Both keep `$userId` and `$publicIds` for fleet signature compatibility and match user scope ownership by `$userPublicId`. Additional IDs and identifiers do not match setting rows. Store person-owned settings in the built-in `user` scope. A product that puts personal data in custom scopes owns erasure and export for those scopes. The export returns the same store names the eraser reports:
 
@@ -139,25 +141,29 @@ $deletedRows = app(\Qiick\Settings\Actions\DeleteOrganisationSettingsAction::cla
 
 The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. The revision of each of the organisation's own groups stays, advanced by one, so a form opened before the deletion is stale if the UUID is written again. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
 
-Inside a PostgreSQL transaction at `REPEATABLE READ` or `SERIALIZABLE` that already ran a query, deletion and erasure can fail if another writer commits meanwhile. Retry the whole transaction.
+### Isolation levels and retries
+
+The supported isolation levels are the engines' defaults: `REPEATABLE READ` on MySQL and MariaDB, `READ COMMITTED` on PostgreSQL. At a higher level (PostgreSQL `REPEATABLE READ` or `SERIALIZABLE`, MySQL and MariaDB `SERIALIZABLE`), concurrent writes, erasures and organisation deletions can fail with a serialization error or a deadlock, and the caller must retry.
+
+`set()` and `forget()` retry a deadlock up to three times when they open the transaction themselves. Inside your own transaction the package cannot retry: pass `attempts` to `DB::transaction()` so that Laravel runs the whole transaction again. Erasure and organisation deletion do not retry. They wrap database errors in a `RuntimeException`, which `attempts` does not recognise, so catch it and run your transaction again.
 
 ## Configuration
 
 Publish `config/settings.php` with the `settings-config` tag.
 
-- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`. The environment strings `0` and `1` are accepted as `false` and `true`.
+- `settings.migrations.load` controls whether Laravel discovers the package migrations. Reads `SETTINGS_MIGRATIONS_LOAD` and defaults to `true`. The environment strings `0` and `1` are accepted as `false` and `true`, and a blank value means the default.
 
 Every nested key missing from a published copy takes the shipped value, including the env-resolved `migrations.load`, so an older `'migrations' => []` still honours `SETTINGS_MIGRATIONS_LOAD`.
 - `settings.columns.scope_id` names the canonical string scope identifier column. It defaults to `scope_id`. A custom name requires `settings.migrations.load` to be `false` and the product to manage all three settings tables.
 - `settings.encryption.strict` controls whether `secret()` throws `UndecryptableSettingException` on invalid ciphertext. Defaults to `true`. When false, an undecryptable secret is treated as absent.
-- `settings.encryption.accept_legacy` accepts secrets in the unbound `v2` and `laravel-v1` formats. Reads `SETTINGS_ACCEPT_LEGACY_SECRETS` and defaults to `false`. The environment strings `0` and `1` are accepted. Turn it on only to upgrade such secrets with `settings:reencrypt`.
+- `settings.encryption.accept_legacy` accepts secrets in the unbound `v2` and `laravel-v1` formats. Reads `SETTINGS_ACCEPT_LEGACY_SECRETS` and defaults to `false`. The environment strings `0` and `1` are accepted, and a blank value means the default. Turn it on only to upgrade such secrets with `settings:reencrypt`.
 
 ## Commands
 
 When a schema declares a secret, `settings:check` also requires a usable `APP_KEY`.
 
 - `settings:check` validates configuration, including the AES-256 write cipher, tagged schemas, the storage tables, and the range of any existing lock IDs (0 through 63). Writes fill missing buckets. It exits nonzero on failure.
-- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. It exits nonzero and reports counts when rows are invalid or secrets use an unbound legacy format, whether it is accepted or refused.
+- `settings:verify` checks stored keys, scopes, types and secret encryption against the declared settings. It exits nonzero and reports counts when rows are invalid or secrets use an unbound legacy format, whether it is accepted or refused. Each failing row is printed as one JSON line with `id`, `group`, `key`, `scope`, `scope_id`, `organisation_id` and `reason`. Values, ciphertext and encryption markers are never printed. For a user scope, `scope_id` is the user's `public_id`.
 - `settings:reencrypt [--dry-run]` moves rows under a previous Laravel key, an old cipher, or an accepted `v2` or `laravel-v1` marker to the current `v3:<cipher>:<key id>` marker. V3 authenticates the scope, scope ID, organisation ID, group and key. Dry run counts eligible rows.
 - `settings:export` writes a JSON backup to stdout, including in quiet mode. Every secret must be readable with the current Laravel key. An undeclared key prevents export and the command identifies its storage row by ID.
 - `settings:import <file> [--dry-run]` validates a JSON backup and restores it in a single transaction on an empty `settings` table. Dry run validates the file.

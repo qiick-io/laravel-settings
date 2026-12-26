@@ -7,6 +7,7 @@ namespace Qiick\Settings\Database;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
+use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Support\SecretEnvelope;
@@ -22,17 +23,18 @@ use SensitiveParameter;
 final readonly class SettingsKeyRotation
 {
     public function __construct(
+        private SettingsConfig $config,
         private SettingsTable $table,
         private SettingsWriteLock $locks,
         private SettingsVerification $verification,
         private SettingsGroupMemo $memo,
     ) {}
 
-    /** @return array{eligible: int, unreadable: int} */
+    /** @return array{eligible: int, unreadable: int, refused: int} `refused` is the part of `unreadable` in a legacy format the configuration refuses. */
     public function run(bool $isDryRun): array
     {
         $currentMarker = SecretEnvelope::currentMarker();
-        $counts = ['eligible' => 0, 'unreadable' => 0];
+        $counts = ['eligible' => 0, 'unreadable' => 0, 'refused' => 0];
 
         foreach (Setting::query()->useWritePdo()->whereNotNull('encryption')->lazyById() as $row) {
             try {
@@ -50,6 +52,10 @@ final readonly class SettingsKeyRotation
             if ($status !== 'current') {
                 $counts[$status]++;
             }
+
+            if ($status === 'unreadable' && SecretEnvelope::isLegacyMarker($row->encryption) && ! $this->config->shouldAcceptLegacySecrets()) {
+                $counts['refused']++;
+            }
         }
 
         return $counts;
@@ -64,7 +70,6 @@ final readonly class SettingsKeyRotation
 
         return $connection->transaction(function () use ($connection, $scope, $group, $id, $currentMarker): string {
             $this->locks->acquire($connection, $scope, [$group]);
-            $revision = $this->table->lockedRevision($scope, $group);
             $query = $this->table->group($scope, $group)->where('id', $id)->whereNotNull('encryption');
             $latest = $query->lockForUpdate()->first();
 
@@ -72,6 +77,8 @@ final readonly class SettingsKeyRotation
                 return 'current';
             }
 
+            // After the row check: locking the revision creates it, which would restore an erased owner's UUID.
+            $revision = $this->table->lockedRevision($scope, $group);
             $replacement = $this->replacement($latest, $scope, $currentMarker, isDryRun: false);
 
             if ($replacement['encrypted'] !== null) {

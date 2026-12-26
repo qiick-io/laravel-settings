@@ -22,13 +22,15 @@ use Throwable;
  */
 final class SettingsGroupMemo
 {
+    // Line coverage never records a constant declaration, so Pest reports its mutants as uncovered; the memo
+    // tests pin the lifetime at four and five seconds.
     private const int LIFETIME_SECONDS = 5; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
+    /** @var array<string, array<array-key, array{rows: Collection<array-key, Setting>, readTime: int}>> with the Unix time each group was read */
     private array $groups = [];
 
-    /** @var array<string, array<array-key, int>> the Unix time each group was read */
-    private array $readTimes = [];
+    // Any start value this far in the past is not fresh, so the first stored entry prunes either way.
+    private int $lastPruneTime = 0; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(
         private readonly SettingsTable $table,
@@ -44,8 +46,10 @@ final class SettingsGroupMemo
 
         $now = Date::now()->getTimestamp();
 
-        if (! $isInTransaction && isset($this->groups[$identity][$groupKey]) && $this->isFresh($this->readTimes[$identity][$groupKey], $now)) {
-            return $this->groups[$identity][$groupKey];
+        $entry = $this->groups[$identity][$groupKey] ?? null;
+
+        if (! $isInTransaction && $entry !== null && $this->isFresh($entry['readTime'], $now)) {
+            return $entry['rows'];
         }
 
         $rows = $this->table->group($scope, $group)->get(['key', 'value', 'encryption', 'value_version'])->keyBy('key');
@@ -60,10 +64,35 @@ final class SettingsGroupMemo
             return $rows;
         }
 
-        // The time before the query, so a slow read cannot extend the entry's life.
-        $this->readTimes[$identity][$groupKey] = $now;
+        $this->pruneExpired($now);
 
-        return $this->groups[$identity][$groupKey] = $memoRows;
+        // The time before the query, so a slow read cannot extend the entry's life.
+        $this->groups[$identity][$groupKey] = ['rows' => $memoRows, 'readTime' => $now];
+
+        return $memoRows;
+    }
+
+    /**
+     * Drops the entries a process that reads many owners never asks for again. It runs at most once per
+     * lifetime, so a loop over many owners does not scan the whole memo on every read.
+     */
+    private function pruneExpired(int $now): void
+    {
+        if ($this->isFresh($this->lastPruneTime, $now)) {
+            return;
+        }
+
+        $this->lastPruneTime = $now;
+
+        foreach ($this->groups as $identity => $entries) {
+            $freshEntries = array_filter($entries, fn (array $entry): bool => $this->isFresh($entry['readTime'], $now));
+
+            if ($freshEntries === []) {
+                unset($this->groups[$identity]);
+            } else {
+                $this->groups[$identity] = $freshEntries;
+            }
+        }
     }
 
     /** A clock that moved back must not keep an entry alive, so a read time in the future is not fresh. */
@@ -87,7 +116,7 @@ final class SettingsGroupMemo
     {
         return count(array_filter(
             $this->groups[$this->identity($scope, $id)] ?? [],
-            static fn (Collection $rows): bool => $rows->isNotEmpty(),
+            static fn (array $entry): bool => $entry['rows']->isNotEmpty(),
         ));
     }
 

@@ -15,7 +15,7 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
-> **Pre-release.** Public APIs and the storage schema can change before 1.0.0. See [CHANGELOG.md](./CHANGELOG.md) and [UPGRADING.md](UPGRADING.md).
+> **Pre-release.** Public APIs can still change before 1.0.0. The storage schema is frozen since the first release candidate: later versions only add migrations. See [CHANGELOG.md](./CHANGELOG.md) and [UPGRADING.md](UPGRADING.md).
 
 ## What it is / who it is for / not for
 
@@ -100,11 +100,11 @@ Do not copy settings into your own properties or statics in a singleton: the pac
 
 ## User erasure
 
-Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings (global and per organisation), clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. With an organisation ID it does the same only for rows of that organisation, which serves removing a person from one organisation. See the [public API](docs/public-api.md#classes) for arguments and reporting.
+Resolve `Qiick\Settings\Erasure\SettingsEraser` from Laravel in the product's erasure orchestrator. A full erasure deletes the user's settings (global and per organisation), clears the user as `updated_by` on rows they last wrote in other scopes, and clears their request or job memo after commit. With an organisation ID it does the same only for rows of that organisation, which serves removing a person from one organisation. Stop the user's writes first: a write that races the erasure succeeds after it and stores new data. See the [public API](docs/public-api.md#classes) for arguments and reporting.
 
 ## Maintenance commands
 
-`settings:verify` checks declared keys, scopes and stored encryption and flags secrets that still need row binding.
+`settings:verify` checks declared keys, scopes and stored encryption and flags secrets that still need row binding. It prints each failing row as one JSON line with its ID, group, key, scope and reason, never its value.
 
 ### Encryption format and key rotation
 
@@ -139,17 +139,17 @@ While `settings.encryption.accept_legacy` is on, a person who can write to the d
 | Threat | Control | Checklist |
 | --- | --- | --- |
 | Duplicate instance rows through a `NULL` scope ID | `scope_id` is never null; unique natural key (scope, scope ID, organisation key, group, key) with case-sensitive identity on every engine | S1 |
-| A secret leaks into a page, log, exception or memo | `forEdit()` exposes `has_<key>` only; `Secret` redacts every representation; the memo holds ciphertext | S2 |
+| A secret leaks into a page, log, exception or memo | `forEdit()` exposes `has_<key>` only; `Secret` holds only ciphertext and redacts its string, JSON, dump and serialized forms. An `(array)` cast or `var_export()` shows that ciphertext and the row it belongs to, never the plaintext. The memo holds ciphertext | S2 |
 | A declared secret is stored in plaintext | writes encrypt (`encryption = v3:<cipher>:<key id>`). `settings:verify` fails on a plaintext row | S3 |
 | Ciphertext is copied into another settings row | v3 authenticates the row identity | S17 |
 | Another value the application encrypted is planted as a settings secret | the unbound `v2` and `laravel-v1` formats are refused unless the operator turns on `settings.encryption.accept_legacy`. `settings:verify` reports such rows | S19 |
-| Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes | S4 |
+| Mass assignment of arbitrary keys | writes refuse undeclared keys and keys outside the definition's scopes. `set()` accepts every declared key of that scope, in any group: pass only the keys the form may change, never the whole request | S4 |
 | Scope confusion | unregistered scopes and non-empty IDs for instance-like scopes are refused; authorization stays in the product Policy | S5 |
 | Stale security settings in workers | per-request or per-job memo, refreshed from committed data and at most five seconds old in a longer-lived instance | S6 |
 | A rolled-back write poisons the memo | the memo is invalidated after the outer commit only | S7 |
 | Lost update between two admins | group revision with `expectedRevision`, and 64 ordered write-lock buckets (`crc32` of scope, scope ID, organisation ID when present, and group) that serialise writers even before a group's first row exists | S8, `SettingsWriteRaceTest`, `SettingsGroupRevisionTest` |
 | Key rotation breaks secrets | `APP_PREVIOUS_KEYS` keeps them readable; `settings:reencrypt` moves rows under the group lock | S9 |
-| An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSettingException`; non-strict reads it as absent | S10 |
+| An undecryptable secret enables a default (fail open) | strict mode throws `UndecryptableSettingException`; non-strict reads it as absent. Keep strict mode on wherever a missing secret turns a check off: a secret that was tampered with would then disable that check | S10 |
 | A partial write or restore | multi-group writes, archive imports and the eraser each run in one transaction; an import validates the whole file before writing | `SettingsRuntimeTest`, `SettingsArchiveTest`, `SettingsArchiveReaderTest` |
 
 **Out of scope, owned by the product.** Authorization of who edits which scope, environment-variable fallbacks for secrets, protection of `settings:export` files (they hold ciphertext bound to `APP_KEY`), database backups, and the `APP_KEY` itself: anyone holding it and the database can read every secret.
