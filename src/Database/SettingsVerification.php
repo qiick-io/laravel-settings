@@ -21,7 +21,8 @@ use Throwable;
 /** @internal Verifies storage against declared scopes, keys and encryption. */
 final readonly class SettingsVerification
 {
-    // Rows held in memory at once by a command that walks the whole table.
+    // Rows held in memory at once by a command that walks the whole table. A mutant only changes the chunk
+    // size, never the rows a walk returns.
     public const int READ_CHUNK_SIZE = 200; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(private SettingsConfig $config, private DefinitionRegistry $registry) {}

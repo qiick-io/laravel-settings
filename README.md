@@ -15,7 +15,7 @@ PHPStan at `max` and the existing CI checks cover PHP. CodeQL covers GitHub Acti
 
 Scoped, typed settings and encrypted secrets for qiick Laravel products.
 
-> **Pre-release.** Public APIs and the storage schema can change before 1.0.0. See [CHANGELOG.md](./CHANGELOG.md) and [UPGRADING.md](UPGRADING.md).
+> **Pre-release.** Public APIs can still change before 1.0.0. The storage schema is frozen since the first release candidate: later versions only add migrations. See [CHANGELOG.md](./CHANGELOG.md) and [UPGRADING.md](UPGRADING.md).
 
 ## What it is / who it is for / not for
 
