@@ -117,6 +117,26 @@ it('X2: exports the person\'s own rows with a public scope ID and no internal ID
         ->and($profile)->not->toHaveKey('id');
 });
 
+it('exports the revision of each of the person\'s groups, narrowed to an organisation', function (): void {
+    seedExporterSettings();
+    $organisationId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    $settings = app(SettingsContract::class);
+    $settings->set(['profile' => ['second']], ScopeRef::of('user', exporterPublicId()));
+    $settings->set(['profile' => ['member']], ScopeRef::of('user', exporterPublicId(), $organisationId));
+    $settings->set(['profile' => ['other']], ScopeRef::of('user', 'f8c6c069-4527-41da-9483-c65bbdad5d6b'));
+    $own = ['scope' => 'user', 'scope_id' => exporterPublicId()];
+    $inOrganisation = [...$own, 'organisation_id' => $organisationId, 'group' => 'app', 'revision' => 1];
+
+    $exporter = app(SettingsExporter::class);
+    expect($exporter->export(exporterUserId(), strtoupper(exporterPublicId()))['settings_group_revisions'])->toBe(['basis' => 'observed', 'rows' => [
+        [...$own, 'organisation_id' => null, 'group' => 'app', 'revision' => 2],
+        [...$own, 'organisation_id' => null, 'group' => 'credentials', 'revision' => 1],
+        $inOrganisation,
+    ]])
+        ->and($exporter->export(exporterUserId(), exporterPublicId(), organisationId: strtoupper($organisationId))['settings_group_revisions']['rows'])
+        ->toBe([$inOrganisation]);
+});
+
 it('X3: reduces rows the person authored elsewhere without exporting their values', function (): void {
     seedExporterSettings();
     $timestamp = '2026-11-30 00:00:00';

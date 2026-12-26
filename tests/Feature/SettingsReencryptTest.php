@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Encryption\StringEncrypter;
+use Illuminate\Database\Eloquent\Casts\Json;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,7 @@ use Qiick\Settings\UndecryptableSettingException;
 uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
-    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC']);
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.cipher' => 'AES-256-CBC', 'settings.encryption.accept_legacy' => true]);
     app()->instance('rotation-settings-schema', new ArraySettingsSchema([
         Definition::string('token')->secret(),
         Definition::string('current')->secret(),
@@ -82,11 +83,27 @@ it('rotates previous keys only and leaves the database untouched in dry run', fu
     config(['app.previous_keys' => []]);
     app()->forgetInstance('encrypter');
     expect($settings->secret('token')->reveal())->toBe('synthetic previous-key value')
-        ->and($settings->revision('app'))->toBe($revision + 2);
+        ->and($settings->revision('app'))->toBe($revision + 2)
+        ->and(DB::table('settings')->whereIn('key', ['token', 'retired'])->orderBy('id')->pluck('revision')->all())->toEqual([$revision + 1, $revision + 2])
+        ->and(DB::table('settings_group_revisions')->where('scope', 'instance')->where('group', 'app')->value('revision'))->toEqual($revision + 2);
 
     $this->artisan('settings:reencrypt')
         ->expectsOutput('Re-encrypted 0 settings rows.')
         ->assertSuccessful();
+});
+
+it('reads current ciphertext when a host Json decoder rewrites model attributes', function (): void {
+    app(SettingsContract::class)->set(['token' => 'synthetic secret']);
+
+    Json::decodeUsing(fn (mixed $json, ?bool $associative): array => ['decoded_by' => 'host']);
+
+    try {
+        $this->artisan('settings:reencrypt', ['--dry-run' => true])
+            ->expectsOutput('0 settings rows need re-encryption.')
+            ->assertSuccessful();
+    } finally {
+        Json::decodeUsing(null);
+    }
 });
 
 it('reports invalid stored ciphertext without printing or changing it', function (string $value): void {

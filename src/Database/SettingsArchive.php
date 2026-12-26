@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Qiick\Settings\Database;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Generator;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 use JsonException;
@@ -13,7 +15,6 @@ use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Definition;
 use Qiick\Settings\Models\Setting;
-use Qiick\Settings\ScopeRef;
 use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\JsonText;
 use Qiick\Settings\Support\StorageIdentifier;
@@ -31,6 +32,9 @@ final readonly class SettingsArchive
     // Version 1 predates organisations and value versions; its rows restore with neither.
     private const int FIRST_ARCHIVE_VERSION = 1; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
+    // A stored value may use all 512 levels that json_validate() accepts, and the row object adds one.
+    private const int MAX_ROW_DEPTH = 513; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
     private const int INSERT_CHUNK_SIZE = 50; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(
@@ -42,19 +46,99 @@ final readonly class SettingsArchive
         private SettingsGroupMemo $memo,
     ) {}
 
-    public function export(): string
+    /**
+     * Writes the archive in pieces, so the memory it needs does not grow with the store. Every row is
+     * verified before the first piece is written, and both passes read the same snapshot.
+     *
+     * @param  Closure(string): void  $write
+     */
+    public function export(#[SensitiveParameter] Closure $write): void
+    {
+        $this->inSnapshot(function () use ($write): void {
+            foreach ($this->exportedRows() as $row) {
+                // Verification happens while the row is read.
+            }
+
+            $separator = '{"version":'.self::ARCHIVE_VERSION.',"settings":[';
+
+            foreach ($this->exportedRows() as $row) {
+                $write($separator.$row);
+                $separator = ',';
+            }
+
+            $write(($separator === ',' ? '' : $separator).']}');
+        });
+    }
+
+    /** Validates the whole file, then reads it again to insert its rows. */
+    public function restore(string $file, bool $isDryRun): ?int
+    {
+        $stream = is_file($file) ? @fopen($file, 'rb') : false;
+
+        if ($stream === false) {
+            throw new InvalidArgumentException('The settings archive file is unreadable.');
+        }
+
+        try {
+            $reader = new SettingsArchiveReader($stream);
+            $version = $reader->version();
+
+            if ($version !== self::FIRST_ARCHIVE_VERSION && $version !== self::ARCHIVE_VERSION) {
+                throw new InvalidArgumentException('The settings archive version or structure is invalid.');
+            }
+
+            $count = 0;
+
+            foreach ($this->validatedRows($reader, $version) as $row) {
+                $count++;
+            }
+
+            return $isDryRun ? $count : $this->writeRows($reader, $version);
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
+     * Runs the reads of an export against one committed state of the store.
+     *
+     * @param  Closure(): void  $read
+     */
+    private function inSnapshot(Closure $read): void
+    {
+        $connection = $this->table->connection();
+        $isolation = $connection->transactionLevel() === 0 ? $connection->getDriverName() : null;
+        $statement = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ';
+
+        // MySQL applies the level to the next transaction, PostgreSQL to the current one. A SQLite
+        // transaction always reads one snapshot, and a caller's transaction keeps its own level.
+        if ($isolation === 'mysql' || $isolation === 'mariadb') {
+            $connection->statement($statement);
+        }
+
+        $connection->transaction(static function () use ($connection, $isolation, $statement, $read): void {
+            if ($isolation === 'pgsql') {
+                $connection->statement($statement);
+            }
+
+            $read();
+        });
+    }
+
+    /** @return Generator<int, string> */
+    private function exportedRows(): Generator
     {
         $definitions = $this->definitions->definitions();
-        $rows = [];
 
-        foreach (Setting::query()->useWritePdo()->orderBy('id')->cursor() as $row) {
+        foreach (Setting::query()->useWritePdo()->lazyById(SettingsVerification::READ_CHUNK_SIZE) as $row) {
             if (! isset($definitions[$row->key])) {
                 throw new OrphanedSettingException($row->id);
             }
 
             $this->verifyForTransfer($row, $definitions);
             $scope = $this->verification->scopeOf($row);
-            $rows[] = $this->encodeRow([
+
+            yield $this->encodeRow([
                 'scope' => $scope->scope,
                 'scope_id' => $scope->id,
                 'organisation_id' => $scope->organisationId,
@@ -69,153 +153,107 @@ final readonly class SettingsArchive
                 'updated_at' => $this->timestamp($row->getRawOriginal('updated_at')),
             ]);
         }
-
-        return '{"version":'.self::ARCHIVE_VERSION.',"settings":['.implode(',', $rows).']}';
     }
 
-    public function restore(string $file, bool $isDryRun): ?int
+    /** Decodes one row of the file. A version-1 row gets the fields version 2 added. */
+    private function decodedRow(#[SensitiveParameter] string $json, int $version): stdClass
     {
-        $inputs = $this->readArchive($file);
-        [$rows, $groups] = $this->validatedRows($inputs);
-
-        if ($isDryRun) {
-            return count($rows);
-        }
-
-        return $this->writeRows($rows, $groups);
-    }
-
-    /**
-     * Reads the envelope and returns its row inputs, a version-1 row given the fields version 2 added.
-     *
-     * @return array<array-key, mixed>
-     */
-    private function readArchive(string $file): array
-    {
-        if (! is_file($file) || ($contents = @file_get_contents($file)) === false) {
-            throw new InvalidArgumentException('The settings archive file is unreadable.');
-        }
-
         try {
-            $document = json_decode($contents, flags: JSON_THROW_ON_ERROR);
+            $row = json_decode($json, depth: self::MAX_ROW_DEPTH, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            // json_decode()'s own trace frame records the whole archive, secrets included, so its exception never leaves.
+            // json_decode()'s own trace frame records the row, secrets included, so its exception never leaves.
             throw new InvalidArgumentException('The settings archive is not valid JSON.');
         }
 
-        // json_decode() returns objects only as stdClass, and a decoded array or scalar has no version, so the
-        // version check rejects it either way: dropping the instanceof test changes nothing.
-        $version = $document instanceof stdClass ? $document->version ?? null : null; // @pest-mutate-ignore: InstanceOfToTrue
-
-        if (! in_array($version, [self::FIRST_ARCHIVE_VERSION, self::ARCHIVE_VERSION], true) || ! is_array($document->settings ?? null)) {
-            throw new InvalidArgumentException('The settings archive version or structure is invalid.');
+        if (! $row instanceof stdClass) {
+            throw new InvalidArgumentException('A settings archive row must be an object.');
         }
 
-        $rawRows = JsonText::arrayElements(JsonText::objectMember($contents, 'settings') ?? '');
-
-        if (count($rawRows) !== count($document->settings)) {
-            throw new InvalidArgumentException('The settings archive version or structure is invalid.');
-        }
-
-        foreach ($document->settings as $index => $row) {
-            if (! $row instanceof stdClass) {
-                continue;
+        if ($version === self::FIRST_ARCHIVE_VERSION) {
+            if (property_exists($row, 'organisation_id') || property_exists($row, 'value_version')) {
+                throw new InvalidArgumentException('A settings archive row has unexpected fields.');
             }
 
-            if ($version === self::FIRST_ARCHIVE_VERSION) {
-                if (property_exists($row, 'organisation_id') || property_exists($row, 'value_version')) {
-                    throw new InvalidArgumentException('A settings archive row has unexpected fields.');
-                }
-
-                $row->organisation_id = null;
-                $row->value_version = 1;
-            }
-
-            $row->value = $this->importedJson(JsonText::objectMember($rawRows[$index], 'value'));
-            $row->metadata = $this->importedJson(JsonText::objectMember($rawRows[$index], 'metadata'));
+            $row->organisation_id = null;
+            $row->value_version = 1;
         }
 
-        return $document->settings;
+        $row->value = $this->importedJson(JsonText::objectMember($json, 'value'));
+        $row->metadata = $this->importedJson(JsonText::objectMember($json, 'metadata'));
+
+        return $row;
     }
 
     /**
-     * Validates every row before any write and returns the rows and affected groups.
+     * Yields the storage columns of each row once the row is valid.
      *
-     * @param  array<array-key, mixed>  $inputs
-     * @return array{
-     *     0: list<array<string, int|string|null>>,
-     *     1: array<string, array{ScopeRef, string}>,
-     * }
+     * @return Generator<int, array<string, int|string|null>>
      */
-    private function validatedRows(#[SensitiveParameter] array $inputs): array
+    private function validatedRows(SettingsArchiveReader $reader, int $version): Generator
     {
-        $rows = [];
-        $keys = [];
-        $groups = [];
+        $identities = [];
         $definitions = $this->definitions->definitions();
         $scopeColumn = $this->config->scopeIdColumn();
 
-        foreach ($inputs as $input) {
-            $row = $this->storageRow($input, $scopeColumn);
+        foreach ($reader->rows() as $json) {
+            $row = $this->storageRow($this->decodedRow($json, $version), $scopeColumn);
             $settings = (new Setting)->setRawAttributes($row, sync: true);
             $this->verifyForTransfer($settings, $definitions);
             $scope = $this->verification->scopeOf($settings);
-            $group = $settings->group;
-            $groupIdentity = serialize([$scope->scope, $scope->id, $scope->organisationKey(), $group]);
-            $key = $settings->key;
+            // shortcut: 16 bytes per row stay in memory (about 10 MB per 100,000 rows), check duplicates in the
+            // database when an archive has millions of rows.
+            $identity = hash('xxh128', serialize([$scope->scope, $scope->id, $scope->organisationKey(), $settings->key]), binary: true);
 
-            if (isset($keys[$groupIdentity][$key])) {
+            if (isset($identities[$identity])) {
                 throw new InvalidArgumentException('The settings archive contains a duplicate setting.');
             }
 
             // The duplicate check uses isset(), which only sees the key, so any stored value would do.
-            $keys[$groupIdentity][$key] = true; // @pest-mutate-ignore: TrueToFalse
-            $groups[$groupIdentity] = [$scope, $group];
-            $rows[] = $row;
-        }
+            $identities[$identity] = true; // @pest-mutate-ignore: TrueToFalse
 
-        return [$rows, $groups];
+            yield $row;
+        }
     }
 
-    /**
-     * Inserts every validated row under all write locks, or returns null when the table is not empty.
-     *
-     * @param  list<array<string, int|string|null>>  $rows
-     * @param  array<string, array{ScopeRef, string}>  $groups
-     */
-    private function writeRows(#[SensitiveParameter] array $rows, array $groups): ?int
+    /** Inserts every row under all write locks, or returns null when the table is not empty. */
+    private function writeRows(SettingsArchiveReader $reader, int $version): ?int
     {
         $connection = $this->table->connection();
 
-        return $connection->transaction(function () use ($connection, $rows, $groups): ?int {
+        return $connection->transaction(function () use ($connection, $reader, $version): ?int {
             $this->locks->acquireAll($connection);
-            $settings = $connection->table(Setting::TABLE);
 
-            if ($settings->lockForUpdate()->first(['id']) !== null) {
+            if ($connection->table(Setting::TABLE)->lockForUpdate()->first(['id']) !== null) {
                 return null;
             }
 
-            foreach (array_chunk($rows, self::INSERT_CHUNK_SIZE) as $chunk) {
+            $count = 0;
+            $chunk = [];
+
+            // The rows are validated again: the file can have changed since the first pass.
+            foreach ($this->validatedRows($reader, $version) as $row) {
+                $chunk[] = $row;
+                $count++;
+
+                if (count($chunk) === self::INSERT_CHUNK_SIZE) {
+                    $connection->table(Setting::TABLE)->insert($chunk);
+                    $chunk = [];
+                }
+            }
+
+            if ($chunk !== []) {
                 $connection->table(Setting::TABLE)->insert($chunk);
             }
 
-            $connection->afterCommit(function () use ($groups): void {
-                foreach ($groups as [$scope, $group]) {
-                    $this->memo->forget($scope, $group);
-                }
-            });
+            $connection->afterCommit($this->memo->flush(...));
 
-            return count($rows);
+            return $count;
         });
     }
 
     /** @return array<string, int|string|null> */
-    private function storageRow(#[SensitiveParameter] mixed $input, string $scopeColumn): array
+    private function storageRow(#[SensitiveParameter] stdClass $input, string $scopeColumn): array
     {
-        if (! $input instanceof stdClass) {
-            throw new InvalidArgumentException('A settings archive row must be an object.');
-        }
-
         $fields = get_object_vars($input);
         $required = ['scope', 'scope_id', 'organisation_id', 'group', 'key', 'value', 'encryption', 'value_version', 'revision', 'metadata', 'created_at', 'updated_at'];
 
@@ -256,7 +294,7 @@ final readonly class SettingsArchive
     /** @param array<array-key, Definition> $definitions */
     private function verifyForTransfer(#[SensitiveParameter] Setting $row, array $definitions): void
     {
-        if (! $this->verification->isValid($row, $definitions, mustUseCurrentKey: true)) {
+        if ($this->verification->failureReason($row, $definitions, mustUseCurrentKey: true) !== null) {
             throw new InvalidArgumentException('A settings row did not pass transfer verification.');
         }
     }

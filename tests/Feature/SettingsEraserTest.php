@@ -70,6 +70,9 @@ it('classifies all package columns for fleet erasure', function (): void {
             'updated_by' => 'personal', 'created_at' => 'other', 'updated_at' => 'other',
             'organisation_id' => 'other', 'organisation_key' => 'other', 'value_version' => 'other',
         ],
+        'settings_group_revisions' => [
+            'scope' => 'other', 'scope_id' => 'personal', 'organisation_key' => 'other', 'group' => 'other', 'revision' => 'other',
+        ],
         'settings_write_locks' => ['id' => 'other'],
     ];
 
@@ -97,7 +100,7 @@ it('deletes exactly the person’s settings and memo in either full erasure mode
     $eraser = app(SettingsEraser::class);
 
     $preview = $eraser->erase('042', erasedSettingsUserPublicId(), $mode, dryRun: true);
-    expect($preview->changed())->toBe(4)
+    expect($preview->changed())->toBe(6)
         ->and($settings->string('name', $person))->toBe('synthetic person name')
         ->and(DB::table('settings')->count())->toBe(5);
     Event::assertNotDispatched(SubjectErasedEvent::class);
@@ -108,6 +111,7 @@ it('deletes exactly the person’s settings and memo in either full erasure mode
             'package' => 'qiick/laravel-settings', 'mode' => $mode, 'dry_run' => false,
             'stores' => [
                 'settings' => ['deleted' => 2, 'anonymised' => 0, 'kept' => 0, 'reason' => null],
+                'settings_group_revisions' => ['deleted' => 2, 'anonymised' => 0, 'kept' => 0, 'reason' => null],
                 'cache:settings' => ['deleted' => 2, 'anonymised' => 0, 'kept' => 0, 'reason' => null],
             ],
         ])
@@ -182,7 +186,7 @@ it('dispatches a zero report when the only memo entry is an empty group', functi
     expect($settings->string('name', ScopeRef::of('user', erasedSettingsUserPublicId())))->toBeNull();
     $report = app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete');
     $empty = ['deleted' => 0, 'anonymised' => 0, 'kept' => 0, 'reason' => null];
-    expect($report->changed())->toBe(0)->and($report->stores)->toBe(['settings' => $empty, 'cache:settings' => $empty]);
+    expect($report->changed())->toBe(0)->and($report->stores)->toBe(['settings' => $empty, 'settings_group_revisions' => $empty, 'cache:settings' => $empty]);
     Event::assertDispatchedTimes(SubjectErasedEvent::class, 1);
 });
 
@@ -218,7 +222,7 @@ it('clears memo and dispatches only after a caller’s transaction commits', fun
         }
     }
 
-    expect($seen)->toBe([[0, null, 2]]);
+    expect($seen)->toBe([[0, null, 3]]);
 });
 
 it('rolls back a failed delete and keeps personal data out of the query exception', function (): void {

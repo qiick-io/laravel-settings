@@ -46,6 +46,7 @@ beforeEach(function (): void {
     $this->oldKey = random_bytes(32);
     $this->newKey = random_bytes(32);
     useSettingsEncryptionKeys($this->oldKey);
+    config(['settings.encryption.accept_legacy' => true]);
     app()->instance('envelope-settings-schema', new ArraySettingsSchema([
         Definition::string('token')->secret(),
         Definition::string('legacy')->secret(),
@@ -200,7 +201,9 @@ it('rejects a secret copied into another user’s webhook setting', function (st
     DB::table('settings')->where('key', 'webhook_secret')->update((array) $copied);
 
     expect(fn () => $settings->secret('webhook_secret', $recipient))->toThrow(UndecryptableSettingException::class)
-        ->and($settings->secret('api_token', $owner)?->reveal())->toBe('synthetic original secret');
+        ->and($settings->forEdit('webhooks', $recipient)['has_webhook_secret'])->toBeFalse()
+        ->and($settings->secret('api_token', $owner)?->reveal())->toBe('synthetic original secret')
+        ->and($settings->forEdit('api', $owner)['has_api_token'])->toBeTrue();
 
     $this->artisan('settings:verify')->expectsOutput('1 settings rows failed verification.')->assertFailed();
     $this->artisan('settings:reencrypt', ['--dry-run' => true])->assertFailed();

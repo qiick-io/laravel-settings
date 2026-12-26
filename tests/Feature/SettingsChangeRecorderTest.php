@@ -48,6 +48,7 @@ beforeEach(function (): void {
     app()->instance('recorder-settings-schema', new ArraySettingsSchema([
         Definition::string('name')->scopes('instance', 'user'),
         Definition::int('limit')->scopes('instance', 'user'),
+        Definition::json('modules')->default([]),
         Definition::string('token')->scopes('instance', 'user')->secret(),
     ]));
     app()->tag('recorder-settings-schema', SettingsSchemaContract::class);
@@ -115,6 +116,18 @@ it('records a clear on an absent key and advances revisions for repeated writes'
         ->and(DB::table('settings')->count())->toBe(1);
 });
 
+it('records JSON object values as arrays', function (): void {
+    $settings = app(SettingsContract::class);
+    $settings->set(['modules' => ['one' => true]]);
+    $settings->set(['modules' => ['two' => false]]);
+
+    $changes = array_column($this->recorder->records, 'change');
+
+    expect($changes[0]->newValue)->toBe(['one' => true])
+        ->and($changes[1]->oldValue)->toBe(['one' => true])
+        ->and($changes[1]->newValue)->toBe(['two' => false]);
+});
+
 it('records the committed value even when an InnoDB transaction already holds an older snapshot', function (bool $hasExistingRow): void {
     $settings = app(SettingsContract::class);
     $primary = DB::connection();
@@ -138,6 +151,10 @@ it('records the committed value even when an InnoDB transaction already holds an
             'value' => '"concurrent value"', 'revision' => 2,
             'created_at' => '2026-12-01 00:00:00', 'updated_at' => '2026-12-01 00:00:00',
         ]], ['scope', 'scope_id', 'organisation_key', 'group', 'key'], ['value', 'revision']);
+        // Every writer also stores the group revision, which is what the next writer locks and reads.
+        $concurrent->table('settings_group_revisions')->upsert([[
+            'scope' => 'instance', 'scope_id' => '', 'organisation_key' => '', 'group' => 'app', 'revision' => 2,
+        ]], ['scope', 'scope_id', 'organisation_key', 'group'], ['revision']);
         expect($primaryRows->value('value'))->toBe($snapshotValue);
 
         $settings->set(['name' => 'new value'], expectedRevision: 2);

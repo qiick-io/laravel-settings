@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Qiick\Settings\Cache;
 
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Date;
 use Qiick\Settings\Database\SettingsTable;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
@@ -13,11 +14,23 @@ use Qiick\Settings\Support\SecretEnvelope;
 use SensitiveParameter;
 use Throwable;
 
-/** @internal Keeps committed group values for one request or job; there is no persistent cache key. */
+/**
+ * @internal Keeps committed group values for one request or job; there is no persistent cache key.
+ *
+ * An entry also expires after a few seconds, because a singleton or a daemon command can hold one
+ * instance for the life of its process and must still see what other processes commit.
+ */
 final class SettingsGroupMemo
 {
-    /** @var array<string, array<array-key, Collection<array-key, Setting>>> */
+    // Line coverage never records a constant declaration, so Pest reports its mutants as uncovered; the memo
+    // tests pin the lifetime at four and five seconds.
+    private const int LIFETIME_SECONDS = 5; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
+
+    /** @var array<string, array<array-key, array{rows: Collection<array-key, Setting>, readTime: int}>> with the Unix time each group was read */
     private array $groups = [];
+
+    // Any start value this far in the past is not fresh, so the first stored entry prunes either way.
+    private int $lastPruneTime = 0; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
     public function __construct(
         private readonly SettingsTable $table,
@@ -31,8 +44,12 @@ final class SettingsGroupMemo
         $groupKey = $this->groupKey($scope, $group);
         $isInTransaction = $this->table->connection()->transactionLevel() > 0;
 
-        if (! $isInTransaction && isset($this->groups[$identity][$groupKey])) {
-            return $this->groups[$identity][$groupKey];
+        $now = Date::now()->getTimestamp();
+
+        $entry = $this->groups[$identity][$groupKey] ?? null;
+
+        if (! $isInTransaction && $entry !== null && $this->isFresh($entry['readTime'], $now)) {
+            return $entry['rows'];
         }
 
         $rows = $this->table->group($scope, $group)->get(['key', 'value', 'encryption', 'value_version'])->keyBy('key');
@@ -47,7 +64,41 @@ final class SettingsGroupMemo
             return $rows;
         }
 
-        return $this->groups[$identity][$groupKey] = $memoRows;
+        $this->pruneExpired($now);
+
+        // The time before the query, so a slow read cannot extend the entry's life.
+        $this->groups[$identity][$groupKey] = ['rows' => $memoRows, 'readTime' => $now];
+
+        return $memoRows;
+    }
+
+    /**
+     * Drops the entries a process that reads many owners never asks for again. It runs at most once per
+     * lifetime, so a loop over many owners does not scan the whole memo on every read.
+     */
+    private function pruneExpired(int $now): void
+    {
+        if ($this->isFresh($this->lastPruneTime, $now)) {
+            return;
+        }
+
+        $this->lastPruneTime = $now;
+
+        foreach ($this->groups as $identity => $entries) {
+            $freshEntries = array_filter($entries, fn (array $entry): bool => $this->isFresh($entry['readTime'], $now));
+
+            if ($freshEntries === []) {
+                unset($this->groups[$identity]);
+            } else {
+                $this->groups[$identity] = $freshEntries;
+            }
+        }
+    }
+
+    /** A clock that moved back must not keep an entry alive, so a read time in the future is not fresh. */
+    private function isFresh(int $readTime, int $now): bool
+    {
+        return $readTime <= $now && $now - $readTime < self::LIFETIME_SECONDS;
     }
 
     public function forget(ScopeRef $scope, string $group): void
@@ -65,7 +116,7 @@ final class SettingsGroupMemo
     {
         return count(array_filter(
             $this->groups[$this->identity($scope, $id)] ?? [],
-            static fn (Collection $rows): bool => $rows->isNotEmpty(),
+            static fn (array $entry): bool => $entry['rows']->isNotEmpty(),
         ));
     }
 
@@ -103,13 +154,15 @@ final class SettingsGroupMemo
 
     private function isCiphertext(#[SensitiveParameter] Setting $row, ScopeRef $scope, string $group): bool
     {
-        if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($row->value)) {
+        $storedValue = $row->decodedValue();
+
+        if (! SecretEnvelope::isKnownMarker($row->encryption) || ! is_string($storedValue)) {
             return false;
         }
 
         try {
             // A marker alone does not prove that the stored value is ciphertext.
-            SecretEnvelope::decrypt($row->encryption, $row->value, SecretEnvelope::associatedData($scope, $group, $row->key));
+            SecretEnvelope::decrypt($row->encryption, $storedValue, SecretEnvelope::associatedData($scope, $group, $row->key));
         } catch (Throwable) {
             return false;
         }
