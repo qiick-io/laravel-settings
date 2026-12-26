@@ -88,6 +88,26 @@ it('X1: exports exactly the stores the eraser covers', function (): void {
         ->and($export['cache:settings']['basis'])->toBe('observed');
 });
 
+it('reads settings and revisions from the primary database for a person export', function (): void {
+    $scope = ScopeRef::of('user', exporterPublicId());
+    app(SettingsContract::class)->set(['profile' => ['theme' => 'dark']], $scope);
+    $connection = DB::connection();
+    $readPdo = $connection->getRawReadPdo();
+    $connection->forgetRecordModificationState();
+    $connection->setReadPdo(static fn () => throw new LogicException('Person exports must use the primary database.'));
+
+    try {
+        $export = app(SettingsExporter::class)->export(exporterUserId(), exporterPublicId());
+    } finally {
+        $connection->setReadPdo($readPdo);
+    }
+
+    expect($export['settings']['rows'])->toHaveCount(1)
+        ->and(json_decode($export['settings']['rows'][0]['value'], true))->toBe(['theme' => 'dark'])
+        ->and($export['settings_group_revisions']['rows'])->toHaveCount(1)
+        ->and($export['settings_group_revisions']['rows'][0]['revision'])->toBe(1);
+});
+
 it('X2: exports the person\'s own rows with a public scope ID and no internal IDs', function (): void {
     Date::setTestNow('2026-11-30 18:00:00 Asia/Tokyo');
 
