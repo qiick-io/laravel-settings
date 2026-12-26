@@ -185,6 +185,21 @@ it('rejects invalid typed reads even when the setting has no stored row', functi
     'public setting read as secret' => [fn (SettingsContract $settings) => $settings->secret('name'), 'Setting name cannot be read as a secret.'],
 ]);
 
+it('repeats an undeclared key in the error only when it is printable and fits the key column', function (string $key, string $message): void {
+    expect(fn () => app(SettingsContract::class)->string($key))->toThrow(function (InvalidArgumentException $exception) use ($message): void {
+        expect($exception->getMessage())->toBe($message);
+    });
+})->with([
+    'line break' => ["missing\n[2026-12-26 00:00:00] production.CRITICAL: forged", 'The settings key is not declared.'],
+    'escape sequence' => ["missing\e[31m", 'The settings key is not declared.'],
+    'line separator' => ["missing\u{2028}forged", 'The settings key is not declared.'],
+    'invalid UTF-8' => ["missing\xFF", 'The settings key is not declared.'],
+    'empty' => ['', 'The settings key is not declared.'],
+    'longer than the key column' => [str_repeat('a', 192), 'The settings key is not declared.'],
+    'as long as the key column' => [str_repeat('a', 191), 'Setting '.str_repeat('a', 191).' is not declared.'],
+    'accented' => ['größe', 'Setting größe is not declared.'],
+]);
+
 it('reports mismatched database values without including the stored value', function (): void {
     $reporter = Mockery::mock(ExceptionHandler::class);
     $reporter->shouldReceive('report')->times(4)->with(Mockery::on(static function (Throwable $exception): bool {
