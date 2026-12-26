@@ -11,6 +11,7 @@ use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\Support\DefinitionRegistry;
 use Qiick\Settings\Support\SecretEnvelope;
+use Qiick\Settings\Support\StorageIdentifier;
 use SensitiveParameter;
 use Throwable;
 
@@ -104,7 +105,10 @@ readonly class SettingsReader
         $definition = $this->definitions->definitions()[$key] ?? null;
 
         if ($definition === null) {
-            throw new InvalidArgumentException("Setting {$key} is not declared.");
+            // The key can come from a request. Repeat it only when it cannot forge a log line or fill the log.
+            throw new InvalidArgumentException(preg_match('/\A[^\p{C}\p{Zl}\p{Zp}]{1,'.StorageIdentifier::MAX_KEY_LENGTH.'}\z/u', $key) === 1
+                ? "Setting {$key} is not declared."
+                : 'The settings key is not declared.');
         }
 
         if (! in_array($scope->scope, $definition->scopeNames(), true)) {
