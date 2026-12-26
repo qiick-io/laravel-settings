@@ -27,6 +27,10 @@ On MySQL and MariaDB, write `` `group` `` instead of `"group"`. With a custom `s
 
 **Blank environment values.** `SETTINGS_MIGRATIONS_LOAD=` and `SETTINGS_ACCEPT_LEGACY_SECRETS=` without a value now mean the default. They stopped the boot before.
 
+**`settings:verify` output.** The command now prints one JSON line for each failing row before the counts. The exit codes are unchanged. Update scripts that parse the output. For a user scope, `scope_id` is the user's `public_id`, so treat stored output as personal data.
+
+**Writes that race an erasure.** On MySQL and MariaDB, a `set()` or `forget()` that waits for an erasure now succeeds after it instead of failing, as on the other engines, and stores new data. Stop the user's writes before you call the eraser: see [Erasure and GDPR export](docs/public-api.md#erasure-and-gdpr-export).
+
 ## 1.0.0-rc.5 to 1.0.0-rc.6
 
 **Before you upgrade, run `php artisan settings:verify` on `1.0.0-rc.5`.** The new version no longer reads secrets in the legacy `v2` and `laravel-v1` formats. If the command reports secrets without row binding, run `php artisan settings:reencrypt` on `1.0.0-rc.5` and verify again. Release candidates only write `v3`, so this affects stores that started on a beta or that a product adopted. If you have already upgraded, follow [Legacy secrets](#legacy-secrets).

@@ -4,6 +4,30 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-12-26
+
+### Added
+
+- **Failing rows.** `settings:verify` prints each failing row as one JSON line with its ID, group, key, scope and the reason. It never prints a value, ciphertext or encryption marker.
+
+### Changed
+
+- **Isolation levels.** The documentation names the default isolation levels as the supported ones and says when the caller must retry.
+- **Support policy.** `SECURITY.md` says how long a major version is supported. The current major version gets every fix. The previous one gets security fixes for 6 months after the next one ships, and never past the end of security support of the newest Laravel version it supports. New Laravel versions are added in minor releases.
+
+### Fixed
+
+- **Writes that race an erasure.** On MySQL and MariaDB, `set()` and `forget()` no longer fail with "A settings group revision row is unavailable" when the user is erased or the organisation is deleted at the same moment.
+- **Memo growth.** A process that reads the settings of many owners no longer keeps every expired entry in memory.
+- **Deeply nested archives.** `settings:import` accepts a value nested 511 levels, which `settings:export` already wrote.
+- **Erasure during re-encryption.** `settings:reencrypt` no longer leaves a revision row for a user who is erased while the command runs.
+- **Blank environment values.** `SETTINGS_MIGRATIONS_LOAD=` and `SETTINGS_ACCEPT_LEGACY_SECRETS=` mean the default instead of stopping the boot.
+- **Operator messages.** `settings:reencrypt` names `settings.encryption.accept_legacy` when it refuses legacy secrets, and `settings:check` no longer sends every schema problem to the beta upgrade notes.
+
+### Upgrade notes
+
+- If `1.0.0-rc.5` or older erased users after the `settings_group_revisions` table existed, remove the rows it left. See [UPGRADING.md](UPGRADING.md#100-rc6-to-100-rc7).
+
 ## [1.0.0-rc.6] - 2026-12-24
 
 ### Added
@@ -177,7 +201,8 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.6...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.7...develop
+[1.0.0-rc.7]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.3...v1.0.0-rc.4
