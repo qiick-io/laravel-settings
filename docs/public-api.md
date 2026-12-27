@@ -29,9 +29,11 @@ Laravel discovers the package's provider through Composer.
 
 Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 64-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
+Before constructing an organisation-bound scope with `userInOrganisation()`, `inOrganisation()` or `of()`, authorise the caller's access to both the owner and the organisation, for example through a verified membership. An inheriting read, including `secret()`, can return a value stored in the organisation named by that scope.
+
 Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. A stored empty JSON object reads as `[]`. Defaults are described in the [README](../README.md#declaring-settings).
 
-Definition inheritance and value upcasting are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
+`Definition::inherits()` and `Definition::version()` are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
 Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes. A non-secret key named `has_<secret key>` is reserved if it shares a group and any scope with that secret, because `forEdit()` uses it as a presence flag.
 
@@ -66,6 +68,8 @@ A synchronous listener exception propagates from `set()`, `forget()` or the oute
 `SettingsEraser::erase($userId, $userPublicId, $mode, $publicIds = [], $identifiers = [], $organisationId = null, $dryRun = false)` accepts the fleet erasure arguments. Both `delete` and `anonymise` delete user settings matched by their lowercase `$userPublicId` and clear `updated_by` on other rows the user last wrote, matched by `$userPublicId`, reported as `anonymised` in the `settings` store. With an organisation ID (a UUID, else `InvalidArgumentException`), both steps apply only to rows whose `organisation_id` is that organisation: the person's settings in it are deleted and their authorship of its rows cleared, while their global settings and other organisations stay. Revisions of the deleted groups are deleted too and reported as `deleted` in the `settings_group_revisions` store. A dry run returns the counts without modifying any store. A real run forgets the user's `cache:settings` memo after the outer commit and dispatches one `SubjectErasedEvent` containing only the counts and reason codes in `ErasureReport`.
 
 **Stop the user's writes before you erase them.** The eraser holds the write locks only until its transaction ends. A `set()` or `forget()` that waits for them, or starts later, succeeds on every engine. It stores new settings for the erased user, or their UUID in `updated_by` when they change another scope. Before you call the eraser, block the user's sign-in, end their sessions, revoke their API keys and tokens, and stop their queued jobs. Afterwards, refuse writes for that UUID. If a write may still have run, erase the user again: a second erasure is safe. The same applies to a user's settings in one organisation when you remove them from it.
+
+Call the eraser and organisation deletion action near the end of short transactions, since both hold every settings write lock until the outer commit. Other long-lived processes can serve memoised settings for up to five seconds after either operation commits.
 
 `SettingsExporter::export($userId, $userPublicId, $publicIds = [], $organisationId = null)` is the GDPR Art. 15 / 20 counterpart. Both keep `$userId` and `$publicIds` for fleet signature compatibility and match user scope ownership by `$userPublicId`. Additional IDs and identifiers do not match setting rows. Store person-owned settings in the built-in `user` scope. A product that puts personal data in custom scopes owns erasure and export for those scopes. The export returns the same store names the eraser reports:
 
@@ -148,6 +152,8 @@ The action accepts an organisation UUID in either case and returns the number of
 The supported isolation levels are the engines' defaults: `REPEATABLE READ` on MySQL and MariaDB, `READ COMMITTED` on PostgreSQL. At a higher level (PostgreSQL `REPEATABLE READ` or `SERIALIZABLE`, MySQL and MariaDB `SERIALIZABLE`), concurrent writes, erasures and organisation deletions can fail with a serialization error or a deadlock, and the caller must retry.
 
 `set()` and `forget()` retry a deadlock up to three times when they open the transaction themselves. Inside your own transaction the package cannot retry: pass `attempts` to `DB::transaction()` so that Laravel runs the whole transaction again. Erasure and organisation deletion do not retry. They wrap database errors in a `RuntimeException`, which `attempts` does not recognise, so catch it and run your transaction again.
+
+Laravel database exceptions from failed writes can include non-secret setting values, encrypted secret payloads and user UUIDs in their messages. Sanitise these exceptions before logging or returning them to a caller.
 
 ## Configuration
 
