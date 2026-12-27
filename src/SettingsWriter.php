@@ -75,7 +75,7 @@ final readonly class SettingsWriter
                 }
 
                 $nextRevision = $this->table->nextWriteRevision($scope, $current);
-                $this->write($connection, $scope, $group, $prepared[$group], $nextRevision);
+                $this->write($connection, $scope, $group, $prepared[$group], SettingsTable::sequence($nextRevision));
                 $this->table->storeRevision($scope, $group, $nextRevision);
                 $updates[] = new SettingsUpdatedEvent($scope, $group, array_column($prepared[$group], 'key'));
             }
@@ -201,7 +201,7 @@ final readonly class SettingsWriter
                 'value' => $value['value'],
                 'encryption' => $value['encryption'],
                 'value_version' => $value['value_version'],
-                'revision' => SettingsTable::sequence($revision),
+                'revision' => $revision,
                 'updated_by' => $actorPublicId,
                 'updated_at' => $timestamp,
             ]);

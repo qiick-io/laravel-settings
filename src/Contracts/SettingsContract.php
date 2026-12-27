@@ -39,7 +39,7 @@ interface SettingsContract
     /** @return array<array-key, mixed> Editable settings and boolean presence flags for secrets. */
     public function forEdit(string $group, ?ScopeRef $scope = null): array;
 
-    /** Returns the group's greatest stored revision, or zero for an empty group. */
+    /** Returns the current edit revision, or zero for a group with no stored revision. */
     public function revision(string $group, ?ScopeRef $scope = null): int;
 
     /**
