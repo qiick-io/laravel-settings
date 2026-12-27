@@ -45,7 +45,7 @@ Moving a definition to another group does not move its stored rows. Reads then r
 
 The package checks the type of a value, not its size, and it does not check that the owner a `ScopeRef` names exists: the first write for a new owner adds rows. Validate the length of request input, and take the owner from the signed-in user or from a record the request is authorised for, before you call `set()`. A read or write without a scope uses the instance scope, so pass the scope for every setting that is not instance-wide.
 
-`SettingsContract::revision($group, $scope)` returns the revision of the group in that scope. A group that was never written starts at zero. Writes, clears and organisation deletion advance the revision monotonically. A group holds at most 2,147,483,647 revisions. After that, `set()` and `forget()` throw `OverflowException`. Erasing a user removes the revisions of that user's groups. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
+`SettingsContract::revision($group, $scope)` returns the revision of the group in that scope. A group with no stored revision starts at zero. Writes and clears advance the revision. A group holds at most 2,147,483,647 revisions. After that, `set()` and `forget()` throw `OverflowException`. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group and raises `StaleSettingException` when the expected revision differs from the current revision. See [Revision checks after erasure](#revision-checks-after-erasure).
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
 
@@ -146,6 +146,12 @@ $deletedRows = app(\Qiick\Settings\Actions\DeleteOrganisationSettingsAction::cla
 ```
 
 The action accepts an organisation UUID in either case and returns the number of deleted rows. It takes all settings write locks and deletes settings in the organisation scope and its user and custom scopes. The revision of each of the organisation's own groups stays, advanced by one, so a form opened before the deletion is stale if the UUID is written again. After the outer commit it clears the request or job memo and dispatches one `OrganisationSettingsDeletedEvent`, including when the count is zero. Its payload contains only the lowercase public UUID `organisationId` and the integer `deletedRows`. Products can listen to it to record the deletion. A rollback discards the event. The product authorises the deletion, keeps settings writes for the organisation quiescent during it, and prevents later writes for that UUID.
+
+### Revision checks after erasure
+
+User erasure removes the affected groups' revision rows. Organisation deletion also removes revision rows for its user and custom scopes. If the same scope and group are written again, the revision starts over. For example, someone can open a form at revision 1, leave an organisation and have their settings there erased, then rejoin and save new settings at revision 1. Submitting the old form at that point can overwrite the newer values because its expected revision matches the current one.
+
+Invalidate forms opened before erasure for the affected scopes and require a fresh read of both the edit values and their revision before accepting another save. Enforce this on the server if the same scope can be written again, for example by binding forms to the membership or session under which they were opened and rejecting forms from an earlier membership or session.
 
 ### Isolation levels and retries
 
