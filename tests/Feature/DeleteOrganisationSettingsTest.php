@@ -69,13 +69,16 @@ it('refuses a revision read before the organisation settings were deleted', func
     $organisation = ScopeRef::organisation('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
     $other = ScopeRef::organisation('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff');
     $userInOrganisation = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b', $organisation->id);
+    $project = ScopeRef::of('project', 'project-public-id', $organisation->id);
 
-    foreach ([$organisation, $other, $userInOrganisation] as $scope) {
+    foreach ([$organisation, $other, $userInOrganisation, $project] as $scope) {
         $settings->set(['name' => 'first'], $scope);
         $settings->set(['name' => 'second'], $scope);
     }
 
     $revisionOnTheOpenForm = $settings->revision('app', $organisation);
+    $userRevision = $settings->revision('app', $userInOrganisation);
+    $projectRevision = $settings->revision('app', $project);
     app(DeleteOrganisationSettingsAction::class)->execute($organisation->id);
 
     expect($settings->revision('app', $organisation))->toBe(3)
@@ -85,6 +88,14 @@ it('refuses a revision read before the organisation settings were deleted', func
 
     $settings->set(['name' => 'third'], $organisation);
     expect($settings->revision('app', $organisation))->toBe(4);
+
+    foreach ([[$userInOrganisation, $userRevision], [$project, $projectRevision]] as [$scope, $oldRevision]) {
+        $settings->set(['name' => 'recreated'], $scope);
+
+        expect($settings->revision('app', $scope))->toBeGreaterThan($oldRevision)
+            ->and(fn () => $settings->set(['name' => 'stale'], $scope, $oldRevision))->toThrow(StaleSettingException::class)
+            ->and($settings->string('name', $scope))->toBe('recreated');
+    }
 });
 
 it('deletes an organisation whose group reached the revision limit', function (): void {

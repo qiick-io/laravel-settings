@@ -42,12 +42,17 @@ One row per settings group holds its current revision. The primary key `(scope, 
 | `organisation_key` | string(36), indexed | Required, defaults to the empty string. The organisation UUID, or the empty string outside an organisation |
 | `group` | string(64) | Required |
 | `revision` | unsigned integer | Required, defaults to 0 |
+| `generation` | unsigned integer | Required, defaults to 0. Combined with the group counter to produce the revision accepted by `set()` |
 
 A writer creates the row with an insert that ignores duplicates, then locks it by primary key. A locking read of an existing primary key takes no gap lock on InnoDB, so first writes for different owners do not deadlock at `REPEATABLE READ`. For the same reason the writer locks each `settings` row by its full natural key, and only after the row exists.
 
-The group's revision is the larger of this row and the maximum `revision` in its `settings` rows. A group written by an earlier release, restored from an archive or missing its row therefore keeps its revision, and no backfill is needed.
+The group's counter is the larger of this row's `revision` and the maximum `revision` in its `settings` rows. Existing groups start in generation zero and keep their revisions until written. Settings archives store the row counters. Refresh open editors after restoring an archive.
 
-Erasing a user deletes the rows of that user's groups. Deleting an organisation deletes the rows of its user and custom scopes and keeps the organisation's own rows, whose identity is only the organisation UUID.
+Erasing a user deletes the rows of that user's groups. Deleting an organisation deletes the rows of its user and custom scopes and keeps the organisation's own rows, whose identity is only the organisation UUID. A later write to a recreated group gets a fresh generation.
+
+## `settings_revision_generations`
+
+This internal table has a single auto-incrementing `id`. It allocates a generation on the first tracked write to a user or organisation-bound custom group. Each allocation row is deleted in the same transaction. Keep the sequence with the revisions table in database backups.
 
 ## `settings_write_locks`
 

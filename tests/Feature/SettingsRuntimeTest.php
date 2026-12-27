@@ -160,7 +160,7 @@ it('keeps scopes isolated and restricts writes to declared keys and types', func
         ->and($settings->float('ratio', $user))->toBe(2.5)
         ->and($settings->array('modules', $user))->toBe(['user-module'])
         ->and($settings->enum('policy', RuntimePasswordPolicy::class, $user))->toBe(RuntimePasswordPolicy::Required)
-        ->and($settings->revision('app', $user))->toBe(1)
+        ->and($settings->revision('app', $user))->toBeGreaterThan(1)
         ->and($settings->all('app', $user)['name'])->toBe('user name')
         ->and($settings->forEdit('app', $user))->not->toHaveKey('has_token')
         ->and(fn () => $settings->set(['enabled' => true, 'never_declared' => 'synthetic']))->toThrow(InvalidArgumentException::class)

@@ -141,6 +141,7 @@ it('rejects live schema drift after the migration was recorded', function (Closu
                 $table->string('organisation_key', 36)->index();
                 $table->string('group', 64);
                 $table->unsignedInteger('revision');
+                $table->unsignedInteger('generation')->default(0);
             });
         },
         'Missing primary index on [settings_group_revisions.scope, scope_id, organisation_key, group]',

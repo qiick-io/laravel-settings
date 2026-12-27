@@ -74,7 +74,7 @@ final readonly class SettingsWriter
                     throw new StaleSettingException('The settings group revision changed.');
                 }
 
-                $nextRevision = SettingsTable::nextRevision($current);
+                $nextRevision = $this->table->nextWriteRevision($scope, $current);
                 $this->write($connection, $scope, $group, $prepared[$group], $nextRevision);
                 $this->table->storeRevision($scope, $group, $nextRevision);
                 $updates[] = new SettingsUpdatedEvent($scope, $group, array_column($prepared[$group], 'key'));
@@ -201,7 +201,7 @@ final readonly class SettingsWriter
                 'value' => $value['value'],
                 'encryption' => $value['encryption'],
                 'value_version' => $value['value_version'],
-                'revision' => $revision,
+                'revision' => SettingsTable::sequence($revision),
                 'updated_by' => $actorPublicId,
                 'updated_at' => $timestamp,
             ]);

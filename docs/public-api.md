@@ -43,9 +43,9 @@ Moving a definition to another group does not move its stored rows. Reads then r
 
 The package checks the type of a value, not its size, and it does not check that the owner a `ScopeRef` names exists: the first write for a new owner adds rows. Validate the length of request input, and take the owner from the signed-in user or from a record the request is authorised for, before you call `set()`. A read or write without a scope uses the instance scope, so pass the scope for every setting that is not instance-wide.
 
-`SettingsContract::revision($group, $scope)` returns the revision of the group in that scope. A group that was never written starts at zero. Writes, clears and organisation deletion advance the revision monotonically. A group holds at most 2,147,483,647 revisions. After that, `set()` and `forget()` throw `OverflowException`. Erasing a user removes the revisions of that user's groups. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
+`SettingsContract::revision($group, $scope)` returns the revision of the group in that scope. A group with no stored revision returns zero. Writes and clears advance the revision monotonically. Each group can be written up to 2,147,483,647 times before `set()` and `forget()` throw `OverflowException`. Erasure and organisation deletion remove owner-linked revisions, and a later write starts the group above its previous revisions. Pass the last revision read to `set()` unchanged when saving a group edit. Carry it as decimal text through clients that cannot preserve a 64-bit integer. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
-A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
+A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, its revision is assigned the same way as for a first `set()`.
 
 `revision()` also drops the memo of that group in that scope, so the next read comes from the database.
 
@@ -178,7 +178,7 @@ New archive formats can be added under a new version while retaining version-2 e
 
 ## Storage
 
-When `settings.migrations.load` is enabled, the package creates the `settings`, `settings_group_revisions` and `settings_write_locks` tables. See the [reference schema](reference-schema.md).
+When `settings.migrations.load` is enabled, the package creates the `settings`, `settings_group_revisions`, `settings_revision_generations` and `settings_write_locks` tables. See the [reference schema](reference-schema.md).
 
 ## Deprecation policy
 
