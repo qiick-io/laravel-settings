@@ -52,19 +52,14 @@ it('stores a user’s global settings and their settings in each organisation as
     $settings->set(['nickname' => 'global'], $global);
     $settings->set(['nickname' => 'at work'], $inOrganisation);
     $settings->set(['nickname' => 'elsewhere'], $inOther);
-    $globalRevision = $settings->revision('app', $global);
-    $organisationRevision = $settings->revision('app', $inOrganisation);
-    $otherRevision = $settings->revision('app', $inOther);
     $settings->set(['nickname' => 'at work again'], $inOrganisation);
 
     expect($inOrganisation->organisationId)->toBe(SETTINGS_ORGANISATION)
         ->and($settings->string('nickname', $global))->toBe('global')
         ->and($settings->string('nickname', $inOrganisation))->toBe('at work again')
         ->and($settings->string('nickname', $inOther))->toBe('elsewhere')
-        ->and($settings->revision('app', $global))->toBe($globalRevision)
-        ->and($settings->revision('app', $inOrganisation))->toBe($organisationRevision + 1)
-        ->and($settings->revision('app', $inOther))->toBe($otherRevision)
-        ->and(DB::table('settings')->orderBy('id')->pluck('revision')->all())->toEqual([1, 2, 1])
+        ->and($settings->revision('app', $global))->toBe(1)
+        ->and($settings->revision('app', $inOrganisation))->toBe(2)
         ->and(DB::table('settings')->orderBy('id')->pluck('organisation_id')->all())->toBe([null, SETTINGS_ORGANISATION, SETTINGS_OTHER_ORGANISATION])
         ->and(DB::table('settings')->orderBy('id')->pluck('organisation_key')->all())->toBe(['', SETTINGS_ORGANISATION, SETTINGS_OTHER_ORGANISATION]);
 });

@@ -19,7 +19,6 @@ use Qiick\Settings\Events\SubjectErasedEvent;
 use Qiick\Settings\Export\SettingsExporter;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\StaleSettingException;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 
 uses(DatabaseMigrations::class);
@@ -72,10 +71,9 @@ it('classifies all package columns for fleet erasure', function (): void {
             'organisation_id' => 'other', 'organisation_key' => 'other', 'value_version' => 'other',
         ],
         'settings_group_revisions' => [
-            'scope' => 'other', 'scope_id' => 'personal', 'organisation_key' => 'other', 'group' => 'other', 'revision' => 'other', 'generation' => 'other',
+            'scope' => 'other', 'scope_id' => 'personal', 'organisation_key' => 'other', 'group' => 'other', 'revision' => 'other',
         ],
         'settings_write_locks' => ['id' => 'other'],
-        'settings_revision_generations' => ['id' => 'other'],
     ];
 
     foreach ($classified as $table => $columns) {
@@ -181,38 +179,6 @@ it('erases only the person’s rows of one organisation and keeps their global a
         ->and(fn () => app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete', organisationId: 'not-a-uuid'))
         ->toThrow(InvalidArgumentException::class, 'The organisation ID must be a UUID.');
 })->with([false, true]);
-
-it('keeps earlier edit revisions stale when erased user settings are recreated', function (?string $organisationId): void {
-    $settings = app(SettingsContract::class);
-    $scope = ScopeRef::of('user', erasedSettingsUserPublicId(), $organisationId);
-    $other = ScopeRef::of('user', 'a6b5c4d3-e2f1-4a0b-9c8d-7e6f5a4b3c2d', $organisationId);
-    $eraser = app(SettingsEraser::class);
-    $settings->set(['name' => 'another owner'], $other);
-    $otherRevision = $settings->revision('app', $other);
-    $settings->set(['name' => 'first membership'], $scope);
-    $firstRevision = $settings->revision('app', $scope);
-
-    foreach (['second membership', 'third membership'] as $name) {
-        $previousRevision = $settings->revision('app', $scope);
-        $eraser->erase('042', $scope->id, 'delete', organisationId: $organisationId);
-
-        expect(DB::table('settings_group_revisions')->where('scope_id', $scope->id)->exists())->toBeFalse()
-            ->and($settings->revision('app', $scope))->toBe(0)
-            ->and($settings->revision('app', $other))->toBe($otherRevision);
-
-        $settings->set(['name' => $name], $scope, expectedRevision: 0);
-
-        expect($settings->revision('app', $scope))->toBeGreaterThan($previousRevision)
-            ->and(fn () => $settings->set(['name' => 'earlier edit'], $scope, expectedRevision: $firstRevision))->toThrow(StaleSettingException::class)
-            ->and(fn () => $settings->set(['name' => 'prior edit'], $scope, expectedRevision: $previousRevision))->toThrow(StaleSettingException::class)
-            ->and($settings->string('name', $scope))->toBe($name);
-    }
-
-    $currentRevision = $settings->revision('app', $scope);
-    $settings->set(['name' => 'current edit'], $scope, expectedRevision: $currentRevision);
-    expect($settings->revision('app', $scope))->toBe($currentRevision + 1)
-        ->and(DB::table('settings_revision_generations')->count())->toBe(0);
-})->with([null, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee']);
 
 it('dispatches a zero report when the only memo entry is an empty group', function (): void {
     Event::fake([SubjectErasedEvent::class]);

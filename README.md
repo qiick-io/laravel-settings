@@ -84,7 +84,7 @@ Typed reads throw `InvalidArgumentException` for an undeclared key, a type or en
 
 After a `set()` or `forget()` commits, `SettingsUpdatedEvent` carries the scope, group and changed key names.
 
-Read the group's `revision($group, $scope)` before reading its edit values. Pass that integer unchanged as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSettingException` if another write changed its revision. A group with no stored revision returns zero. When an erased group is written again, it receives a higher revision than it had before erasure.
+Read the group's `revision($group, $scope)` before reading its edit values. Pass that revision as `expectedRevision` to `set()` when saving. A conditional write targets one group and throws `StaleSettingException` when the expected revision differs from the current revision. Writes and clears advance the revision, and a group with no stored revision starts at zero. Erasure can reset a group's revision, so invalidate open forms for affected groups before allowing writes again. See [Revision checks after erasure](docs/public-api.md#revision-checks-after-erasure).
 
 `forget()` clears the stored value and advances the revision, so subsequent reads use the default. An unconditional `set()` can update several groups in one transaction. Setting a key to the value it already has is still a write: it advances the revision and records an `updated` change.
 

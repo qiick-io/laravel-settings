@@ -42,10 +42,9 @@ return new class implements ErasureFixture
                 'organisation_id' => 'other', 'organisation_key' => 'other', 'value_version' => 'other',
             ],
             'settings_group_revisions' => [
-                'scope' => 'other', 'scope_id' => 'personal', 'organisation_key' => 'other', 'group' => 'other', 'revision' => 'other', 'generation' => 'other',
+                'scope' => 'other', 'scope_id' => 'personal', 'organisation_key' => 'other', 'group' => 'other', 'revision' => 'other',
             ],
             'settings_write_locks' => ['id' => 'other'],
-            'settings_revision_generations' => ['id' => 'other'],
         ];
     }
 

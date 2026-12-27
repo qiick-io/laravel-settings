@@ -74,8 +74,8 @@ final readonly class SettingsWriter
                     throw new StaleSettingException('The settings group revision changed.');
                 }
 
-                $nextRevision = $this->table->nextWriteRevision($scope, $current);
-                $this->write($connection, $scope, $group, $prepared[$group], SettingsTable::sequence($nextRevision));
+                $nextRevision = SettingsTable::nextRevision($current);
+                $this->write($connection, $scope, $group, $prepared[$group], $nextRevision);
                 $this->table->storeRevision($scope, $group, $nextRevision);
                 $updates[] = new SettingsUpdatedEvent($scope, $group, array_column($prepared[$group], 'key'));
             }

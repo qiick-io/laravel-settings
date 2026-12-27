@@ -45,7 +45,7 @@ return [
     ],
     'settings_group_revisions' => [
         'missing' => 'The settings group revisions table is missing. Run php artisan migrate.',
-        'nullability' => array_fill_keys(['scope', 'scope_id', 'organisation_key', 'group', 'revision', 'generation'], false),
+        'nullability' => array_fill_keys(['scope', 'scope_id', 'organisation_key', 'group', 'revision'], false),
         'attributes' => $caseExactCollation === null
             ? []
             : array_fill_keys($groupKey, ['collation' => $caseExactCollation]),
@@ -60,13 +60,6 @@ return [
     ],
     'settings_write_locks' => [
         'missing' => 'The settings write locks table is missing.',
-        'nullability' => ['id' => false],
-        'attributes' => [],
-        'minimumWidths' => [],
-        'indexes' => ['primary' => [['id']]],
-    ],
-    'settings_revision_generations' => [
-        'missing' => 'The settings revision generations table is missing. Run php artisan migrate.',
         'nullability' => ['id' => false],
         'attributes' => [],
         'minimumWidths' => [],

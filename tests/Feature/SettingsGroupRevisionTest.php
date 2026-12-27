@@ -99,7 +99,7 @@ it('reads the committed revision when the caller transaction has an older InnoDB
 
 it('upgrades a release candidate store without changing its rows or restarting a revision', function (): void {
     $user = ScopeRef::of('user', 'e8c6c069-4527-41da-9483-c65bbdad5d6b');
-    $this->artisan('migrate:rollback', ['--step' => 2])->assertSuccessful();
+    $this->artisan('migrate:rollback', ['--step' => 1])->assertSuccessful();
     expect(Schema::hasTable('settings_group_revisions'))->toBeFalse()
         ->and(Schema::hasTable('settings'))->toBeTrue();
     insertSettingWithoutGroupRevision('theme', 'dark', 7);
@@ -172,7 +172,7 @@ it('erases the revision rows of only the erased user and organisation', function
 it('fails closed when the group revision row cannot be created', function (): void {
     // A view accepts the INSERT OR IGNORE through a trigger that stores nothing.
     Schema::drop('settings_group_revisions');
-    DB::statement("CREATE VIEW settings_group_revisions AS SELECT '' AS scope, '' AS scope_id, '' AS organisation_key, '' AS \"group\", 0 AS revision, 0 AS generation WHERE 0");
+    DB::statement("CREATE VIEW settings_group_revisions AS SELECT '' AS scope, '' AS scope_id, '' AS organisation_key, '' AS \"group\", 0 AS revision WHERE 0");
     DB::statement('CREATE TRIGGER ignore_revision INSTEAD OF INSERT ON settings_group_revisions BEGIN SELECT 1; END');
 
     try {

@@ -12,7 +12,6 @@ use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Models\Setting;
 use Qiick\Settings\ScopeRef;
 use RuntimeException;
-use stdClass;
 
 /** @internal Uses the same primary connection and canonical scope column for every lookup. */
 final readonly class SettingsTable
@@ -22,12 +21,7 @@ final readonly class SettingsTable
     // archive and runtime tests pin the boundary.
     public const int MAX_REVISION = 2147483647; // @pest-mutate-ignore: IncrementInteger,DecrementInteger
 
-    // Keep the generation above the group counter's 31 bits, preserving the original integers in generation zero.
-    private const int GENERATION_SIZE = self::MAX_REVISION + 1; // @pest-mutate-ignore: PlusToMinus,IncrementInteger,DecrementInteger
-
     public const string REVISIONS_TABLE = 'settings_group_revisions';
-
-    private const string GENERATIONS_TABLE = 'settings_revision_generations';
 
     public function __construct(private SettingsConfig $config) {}
 
@@ -49,10 +43,10 @@ final readonly class SettingsTable
 
     public function revision(ScopeRef $scope, string $group): int
     {
-        $row = $this->groupRevision($scope, $group)->first(['revision', 'generation']);
-        $revision = $this->groupSequence($scope, $group, $row);
-
-        return self::revisionToken($this->integerRevision($row->generation ?? null), $revision);
+        return max(
+            $this->integerRevision($this->groupRevision($scope, $group)->value('revision')),
+            $this->storedRevision($scope, $group),
+        );
     }
 
     /**
@@ -69,55 +63,25 @@ final readonly class SettingsTable
             $row->insertOrIgnore($this->groupIdentity($scope, $group));
         }
 
-        $revision = $row->lockForUpdate()->first(['revision', 'generation']);
+        $revision = $row->lockForUpdate()->value('revision');
 
         if ($revision === null) {
             // An erasure committed after the snapshot of this transaction, which still shows the deleted row.
             $row->insertOrIgnore($this->groupIdentity($scope, $group));
-            $revision = $row->lockForUpdate()->first(['revision', 'generation']);
+            $revision = $row->lockForUpdate()->value('revision');
         }
 
         if ($revision === null) {
             throw new RuntimeException('A settings group revision row is unavailable. Ensure the settings group revisions table is writable.');
         }
 
-        return self::revisionToken($this->integerRevision($revision->generation), $this->groupSequence($scope, $group, $revision));
+        return max($this->integerRevision($revision), $this->storedRevision($scope, $group));
     }
 
     /** Stores the revision after {@see lockedRevision()} created and locked the group's row. */
     public function storeRevision(ScopeRef $scope, string $group, int $revision): void
     {
-        $this->groupRevision($scope, $group)->update([
-            'revision' => self::sequence($revision),
-            'generation' => intdiv($revision, self::GENERATION_SIZE),
-        ]);
-    }
-
-    private function groupSequence(ScopeRef $scope, string $group, ?stdClass $row): int
-    {
-        return max($this->integerRevision($row->revision ?? null), $this->storedRevision($scope, $group));
-    }
-
-    /** Allocates a fresh generation for an erasable group on its first tracked write. */
-    public function nextWriteRevision(ScopeRef $scope, int $current): int
-    {
-        if (self::sequence($current) === self::MAX_REVISION) {
-            throw new OverflowException('The settings group revision reached its storage limit.');
-        }
-
-        $next = $current + 1;
-        $canBeErased = $scope->scope === 'user' || ($scope->organisationId !== null && $scope->scope !== 'organisation');
-
-        if ($current > self::MAX_REVISION || ! $canBeErased) {
-            return $next;
-        }
-
-        // The database sequence survives erasure without keeping an allocation row or any owner identifier.
-        $table = $this->connection()->table(self::GENERATIONS_TABLE);
-        $generation = $table->insertGetId([]);
-        $table->where('id', $generation)->delete();
-
-        return self::revisionToken($generation, $next);
+        $this->groupRevision($scope, $group)->update(['revision' => $revision]);
     }
 
     /**
@@ -156,15 +120,13 @@ final readonly class SettingsTable
         return (string) $identity;
     }
 
-    private static function revisionToken(int $generation, int $revision): int
+    public static function nextRevision(int $revision): int
     {
-        return $generation * self::GENERATION_SIZE + $revision;
-    }
+        if ($revision >= self::MAX_REVISION) {
+            throw new OverflowException('The settings group revision reached its storage limit.');
+        }
 
-    /** The per-group counter kept in setting rows and archives. */
-    public static function sequence(int $revision): int
-    {
-        return $revision % self::GENERATION_SIZE;
+        return $revision + 1;
     }
 
     private function integerRevision(mixed $maximum): int
