@@ -29,6 +29,8 @@ Laravel discovers the package's provider through Composer.
 
 Register a custom scope on the application's `ScopeRegistry` before passing its name to `ScopeRef::of()`. An instance-like scope uses the empty identifier. Other identifiers must fit in the 64-character scope ID column. Scope names and identifiers exclude trailing spaces to preserve identity across database engines.
 
+Before constructing an organisation-bound scope with `userInOrganisation()`, `inOrganisation()` or `of()`, authorise the caller's access to both the owner and the organisation, for example through a verified membership. An inheriting read, including `secret()`, can return a value stored in the organisation named by that scope.
+
 Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. A stored empty JSON object reads as `[]`. Defaults are described in the [README](../README.md#declaring-settings).
 
 `Definition::inherits()` and `Definition::version()` are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
@@ -43,15 +45,11 @@ Moving a definition to another group does not move its stored rows. Reads then r
 
 The package checks the type of a value, not its size, and it does not check that the owner a `ScopeRef` names exists: the first write for a new owner adds rows. Validate the length of request input, and take the owner from the signed-in user or from a record the request is authorised for, before you call `set()`. A read or write without a scope uses the instance scope, so pass the scope for every setting that is not instance-wide.
 
-Before constructing an organisation-bound scope with `userInOrganisation()`, `inOrganisation()` or `of()`, authorise the caller's access to both the owner and the organisation, for example through a verified membership. An inheriting read, including `secret()`, can return a value stored in the organisation named by that scope.
-
 `SettingsContract::revision($group, $scope)` returns the revision of the group in that scope. A group that was never written starts at zero. Writes, clears and organisation deletion advance the revision monotonically. A group holds at most 2,147,483,647 revisions. After that, `set()` and `forget()` throw `OverflowException`. Erasing a user removes the revisions of that user's groups. Pass the last revision read to `set()` when saving a group edit. A conditional write accepts one group. A stale revision raises `StaleSettingException`.
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
 
 `revision()` also drops the memo of that group in that scope, so the next read comes from the database.
-
-Laravel database exceptions from failed writes can include non-secret setting values, encrypted secret payloads and user UUIDs in their messages. Sanitise these exceptions before logging or returning them to a caller.
 
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
@@ -154,6 +152,8 @@ The action accepts an organisation UUID in either case and returns the number of
 The supported isolation levels are the engines' defaults: `REPEATABLE READ` on MySQL and MariaDB, `READ COMMITTED` on PostgreSQL. At a higher level (PostgreSQL `REPEATABLE READ` or `SERIALIZABLE`, MySQL and MariaDB `SERIALIZABLE`), concurrent writes, erasures and organisation deletions can fail with a serialization error or a deadlock, and the caller must retry.
 
 `set()` and `forget()` retry a deadlock up to three times when they open the transaction themselves. Inside your own transaction the package cannot retry: pass `attempts` to `DB::transaction()` so that Laravel runs the whole transaction again. Erasure and organisation deletion do not retry. They wrap database errors in a `RuntimeException`, which `attempts` does not recognise, so catch it and run your transaction again.
+
+Laravel database exceptions from failed writes can include non-secret setting values, encrypted secret payloads and user UUIDs in their messages. Sanitise these exceptions before logging or returning them to a caller.
 
 ## Configuration
 
