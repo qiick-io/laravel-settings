@@ -78,7 +78,9 @@ final readonly class SettingsExporter
         $scopeColumn = $this->config->scopeIdColumn();
 
         try {
-            $rows = $this->table->connection()->table(Setting::TABLE)
+            $connection = $this->table->connection();
+            // A replica can lag a committed write or erasure in the primary settings store.
+            $rows = $connection->table(Setting::TABLE)->useWritePdo()
                 ->select('scope', $scopeColumn, 'organisation_id', 'group', 'key', 'value', 'encryption', 'metadata', 'revision', 'created_at', 'updated_at', 'updated_by')
                 ->where(static function (Builder $query) use ($scopeColumn, $publicId): void {
                     $query->where('scope', 'user')->where($scopeColumn, $publicId)
@@ -89,7 +91,7 @@ final readonly class SettingsExporter
                 ->orderBy('group')
                 ->orderBy('key')
                 ->get();
-            $revisions = $this->table->connection()->table(SettingsTable::REVISIONS_TABLE)
+            $revisions = $connection->table(SettingsTable::REVISIONS_TABLE)->useWritePdo()
                 ->where('scope', 'user')
                 ->where('scope_id', $publicId)
                 ->when($organisationKey !== null, static fn (Builder $query): Builder => $query->where('organisation_key', $organisationKey))
