@@ -49,11 +49,11 @@ The package checks the type of a value, not its size, and it does not check that
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
 
-`revision()` also drops the memo of that group in that scope, so the next read comes from the database.
+Call `SettingsContract::revision($group, $scope)` before reading a group when the application needs to invalidate its cached values in the current request or job. Omit the scope for instance settings. If you only need a fresh read, you can discard the returned revision.
 
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
-Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own binding after both packages. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
+Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own `SettingsChangeRecorderContract` implementation after both packages. To opt out of recording, bind a product-owned implementation with an empty `record()` method. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
 
 If another transaction holds the write lock past InnoDB's lock wait timeout, `set()` and `forget()` throw a `RuntimeException` and the call can be retried.
 
