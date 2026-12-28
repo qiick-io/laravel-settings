@@ -4,6 +4,30 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] - 2026-12-28
+
+### Changed
+
+- **Settings revisions.** Document when a form opened before erasure can overwrite newer settings, and how the host application can invalidate affected forms. The README and the public API no longer call the revision monotonic across erasure: erasing a user, or deleting an organisation's user and custom scopes, removes their revision rows, so a later write starts the group again at revision 1.
+- **Revision limit.** The public API documents that a group holds at most 2,147,483,647 revisions, after which `set()` and `forget()` throw `OverflowException`. The behaviour is unchanged.
+- **Input and owners.** The public API says that the package checks a value's type but not its size, and not whether the owner a `ScopeRef` names exists. Validate request input and take the owner from an authorised record before `set()`. A call without a scope uses the instance scope.
+- **Transactions around erasure.** Call the eraser and `DeleteOrganisationSettingsAction` near the end of short transactions: both hold every settings write lock until the outer commit. Other long-lived processes can serve memoised settings for up to five seconds afterwards.
+- **Database errors.** Laravel database exceptions from failed writes can include non-secret values, encrypted secret payloads and user UUIDs. The public API says to sanitise them before logging or returning them.
+- **Internal methods.** The public API names `Definition::inherits()` and `Definition::version()` as internal.
+
+### Fixed
+
+- **Person exports.** Read settings and group revisions from the primary database so replica lag does not omit recent changes or include rows already erased on the primary.
+- **Undeclared key errors.** A typed read of an undeclared key repeats the key in its `InvalidArgumentException` only when the key is printable and at most 191 characters. Any other key gets `The settings key is not declared.`, so request text passed as a key can no longer add lines to a log or fill it.
+
+### Security
+
+- **Organisation-scoped settings.** Document the host application's authorisation checks for organisation-bound scopes and inherited values, including secrets.
+
+### Upgrade notes
+
+- No schema, migration or config change. Check code that matches the text of the undeclared key error, open forms that can outlive an erasure, and authorisation before organisation-bound scopes. See [UPGRADING.md](UPGRADING.md#100-rc7-to-100-rc8).
+
 ## [1.0.0-rc.7] - 2026-12-26
 
 ### Added
@@ -201,7 +225,8 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.7...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.8...develop
+[1.0.0-rc.8]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.4...v1.0.0-rc.5
