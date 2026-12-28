@@ -15,7 +15,6 @@ Laravel discovers the package's provider through Composer.
 - `Qiick\Settings\ScopeRef` (class)
 - `Qiick\Settings\ScopeRegistry` (class)
 - `Qiick\Settings\Secret` (class)
-- `Qiick\Settings\SettingsReadCache` (class)
 - `Qiick\Settings\Contracts\SettingsActorResolverContract` (interface)
 - `Qiick\Settings\Contracts\SettingsChangeRecorderContract` (interface)
 - `Qiick\Settings\Contracts\SettingsContract` (interface)
@@ -34,8 +33,6 @@ Before constructing an organisation-bound scope with `userInOrganisation()`, `in
 
 Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. A stored empty JSON object reads as `[]`. Defaults are described in the [README](../README.md#declaring-settings).
 
-`Definition::withValueVersion(int $version, Closure $upcaster): self` returns a new definition for a changed non-secret value shape. The version must be between 2 and 32767. Writes store that version. When a read finds an older version, the upcaster receives the decoded stored value and its version and returns a value in the current shape. The read leaves the stored row as it was.
-
 `Definition::inherits()` and `Definition::version()` are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
 Tag `SettingsSchemaContract` implementations with `SettingsSchemaContract::class` in the Laravel container. The combined schemas can declare a key once and must use registered scopes. A non-secret key named `has_<secret key>` is reserved if it shares a group and any scope with that secret, because `forEdit()` uses it as a presence flag.
@@ -52,9 +49,7 @@ The package checks the type of a value, not its size, and it does not check that
 
 A first `forget()` on a key that has never been written creates a row with a null value. If the group had no rows, that write sets its revision to 1.
 
-`revision()` also drops the memo of that group in that scope, so the next read comes from the database.
-
-`SettingsReadCache::invalidateGroup(string $group, ?ScopeRef $scope = null): void` drops the cached rows for one group and scope in the current request or job. Pass null or omit the scope for instance settings. Use it when the application needs a fresh read without requesting the revision. The next read fetches that group's rows again.
+Call `SettingsContract::revision($group, $scope)` before reading a group when the application needs to invalidate its cached values in the current request or job. Omit the scope for instance settings. If you only need a fresh read, you can discard the returned revision.
 
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 

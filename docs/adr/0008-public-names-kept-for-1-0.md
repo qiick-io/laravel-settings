@@ -23,7 +23,6 @@ These public names stay as they are in 1.x. They are exceptions to the role-suff
 | `Secret` | The wrapper that keeps a decrypted value out of logs and JSON. The bare noun is the point at the call site (`->secret(...)` returns a `Secret`). |
 | `ScopeRegistry` | `Registry` is a role this package adds, as the code rules allow. |
 | `SettingsEraser`, `SettingsExporter`, `ErasureReport` | Names fixed by the fleet erasure and export contracts. |
-| `SettingsReadCache` | Name of the fleet entry point for invalidating a group of cached settings reads. |
 | `Testing\ArraySettingsSchema` | The array-backed schema products construct in their own tests, named after the contract it implements. |
 | Config keys `settings.migrations.load` and `settings.encryption.strict` | Booleans without a prefix. `migrations.load` is the key shared by the fleet packages, and both keys are already in published product configs. |
 

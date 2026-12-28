@@ -2,14 +2,10 @@
 
 declare(strict_types=1);
 
-use Qiick\Settings\Definition;
-use Qiick\Settings\SettingsReadCache;
-
 it('classifies every source class and documents exactly the public classes', function (): void {
     $root = dirname(__DIR__, 2);
     $source = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root.'/src', FilesystemIterator::SKIP_DOTS));
     $public = [];
-    $explicitPublicMethods = [];
 
     foreach ($source as $file) {
         if ($file->getExtension() !== 'php') {
@@ -27,12 +23,6 @@ it('classifies every source class and documents exactly the public classes', fun
 
         if ($isPublic) {
             $public[] = $name;
-
-            foreach ($declaration->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-                if ($method->getDeclaringClass()->getName() === $name && preg_match('/@api\b/', $method->getDocComment() ?: '') === 1) {
-                    $explicitPublicMethods[$name.'::'.$method->getName()] = $declaration->getShortName().'::'.$method->getName();
-                }
-            }
         }
     }
 
@@ -43,14 +33,4 @@ it('classifies every source class and documents exactly the public classes', fun
     sort($public);
 
     expect($listed)->toBe($public);
-
-    ksort($explicitPublicMethods);
-    expect(array_keys($explicitPublicMethods))->toBe([
-        Definition::class.'::withValueVersion',
-        SettingsReadCache::class.'::invalidateGroup',
-    ]);
-
-    foreach ($explicitPublicMethods as $shortMethodName) {
-        expect($page)->toContain('`'.$shortMethodName.'(');
-    }
 });

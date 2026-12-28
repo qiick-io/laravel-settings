@@ -15,7 +15,6 @@ use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Qiick\Settings\Definition;
 use Qiick\Settings\ScopeRef;
 use Qiick\Settings\ScopeRegistry;
-use Qiick\Settings\SettingsReadCache;
 use Qiick\Settings\Testing\ArraySettingsSchema;
 use Qiick\Settings\UndecryptableSettingException;
 
@@ -88,32 +87,6 @@ it('refreshes a group at once when a long-lived instance asks for its revision',
 
     expect($settings->revision('app'))->toBe(2)
         ->and($settings->string('name'))->toBe('second');
-});
-
-it('invalidates only the requested read cache group and scope', function (): void {
-    $this->freezeTime();
-    $settings = app(SettingsContract::class);
-    $tenant = ScopeRef::of('tenant', 'tenant-1');
-    $settings->set(['name' => 'first', 'footer' => 'first']);
-    $settings->set(['name' => 'first'], $tenant);
-
-    expect($settings->string('name'))->toBe('first')
-        ->and($settings->string('name', $tenant))->toBe('first')
-        ->and($settings->string('footer'))->toBe('first');
-
-    // Simulate a committed change from a separate process with its own memo.
-    DB::table('settings')->update(['value' => '"second"']);
-
-    SettingsReadCache::invalidateGroup('app');
-
-    expect($settings->string('name'))->toBe('second')
-        ->and($settings->string('name', $tenant))->toBe('first')
-        ->and($settings->string('footer'))->toBe('first');
-
-    SettingsReadCache::invalidateGroup('app', $tenant);
-
-    expect($settings->string('name', $tenant))->toBe('second')
-        ->and($settings->string('footer'))->toBe('first');
 });
 
 it('uses an existing value as soon as a new request starts with its key declared', function (): void {
