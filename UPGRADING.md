@@ -4,6 +4,20 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.7 to 1.0.0-rc.8
+
+Run `composer update qiick/laravel-settings`. There is no schema, migration or config change, and no public class or method signature changes.
+
+**Undeclared key errors.** A typed read of an undeclared key still throws `InvalidArgumentException`. The message is still `Setting <key> is not declared.` for a printable key of at most 191 characters. Any other key now gets `The settings key is not declared.`. Update code or tests that match the message text.
+
+**Person exports.** `SettingsExporter::export()` reads from the write connection, so with read replicas it now loads the primary database. The return shape is unchanged.
+
+**Revisions after erasure.** Erasing a user, or deleting an organisation, removes the revision rows of the affected user and custom scopes. If the same scope and group are written again, the revision starts over, so an old form can match the new revision. Invalidate forms opened before the erasure and require a fresh read before the next save. See [Revision checks after erasure](docs/public-api.md#revision-checks-after-erasure).
+
+**Organisation-bound scopes.** Before you build a scope with `userInOrganisation()`, `inOrganisation()` or `of()`, check that the caller may access both the owner and the organisation. An inheriting read, `secret()` included, can return the organisation's value.
+
+**Host application checks.** The package does not limit a value's size or check that a scope's owner exists, and database exceptions from failed writes can contain setting values and user UUIDs. Validate request input, take the owner from an authorised record, and sanitise those exceptions before you log or return them. Run the eraser and organisation deletion near the end of short transactions. See the [public API](docs/public-api.md).
+
 ## 1.0.0-rc.6 to 1.0.0-rc.7
 
 Run `composer update qiick/laravel-settings`. There is no schema, migration or config change.
