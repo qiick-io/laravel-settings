@@ -37,7 +37,7 @@ beforeEach(function (): void {
         Definition::string('nickname')->scopes('instance', 'user')->default('none'),
         Definition::string('locale')->scopes('user')->default('en')->inherits(),
         Definition::string('api_token')->scopes('instance', 'organisation', 'user')->secret()->inherits(),
-        Definition::json('layout')->scopes('user')->version(2, fn (mixed $value, int $storedVersion): array => ['columns' => $value]),
+        Definition::json('layout')->scopes('user')->withValueVersion(2, fn (mixed $value, int $storedVersion): array => ['columns' => $value]),
     ]));
     app()->tag('organisation-settings-schema', SettingsSchemaContract::class);
     $this->user = new GenericUser(['id' => '042', 'public_id' => 'e8c6c069-4527-41da-9483-c65bbdad5d6b']);

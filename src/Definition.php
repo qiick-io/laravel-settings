@@ -21,9 +21,9 @@ use TypeError;
  * backing value. Invalid stored values use the default and report SettingTypeMismatchException.
  * Secret definitions are strings with a null default and no config fallback.
  *
- * A definition whose value shape changes declares a new {@see version()} with an
- * upcaster: rows written under an older version are upcast on read, so the
- * (possibly encrypted) rows never need a data migration. {@see inherits()} opts a
+ * A non-secret definition whose value shape changes declares a new
+ * {@see withValueVersion()} with an upcaster, so older rows are converted on read
+ * without a data migration. {@see inherits()} opts a
  * setting into read inheritance: user in organisation, then organisation, then
  * instance, then the declared default.
  *
@@ -166,6 +166,19 @@ final class Definition
         $definition->defaultValue = $value;
 
         return $definition;
+    }
+
+    /**
+     * @api Returns a new definition whose writes use this version and whose reads upcast older values.
+     * The upcaster receives the decoded stored value and its version and returns the current value.
+     *
+     * @param  Closure(mixed $storedValue, int $storedVersion): mixed  $upcaster
+     *
+     * @throws InvalidArgumentException for a secret or a version outside 2..32767
+     */
+    public function withValueVersion(int $version, Closure $upcaster): self
+    {
+        return $this->version($version, $upcaster);
     }
 
     /**

@@ -21,7 +21,7 @@ const ROLE_SUFFIXES = [
 /** Public classes that keep a contract-fixed or domain name instead of a role suffix (short names). */
 const UNSUFFIXED_PUBLIC_CLASSES = [
     'ArraySettingsSchema', 'Definition', 'ErasureReport', 'ScopeRef', 'ScopeRegistry', 'Secret', 'SettingsEraser',
-    'SettingsExporter',
+    'SettingsExporter', 'SettingsReadCache',
 ];
 
 it('gives every public class a role suffix or a recorded exception', function (): void {

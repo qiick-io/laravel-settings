@@ -15,6 +15,7 @@ Laravel discovers the package's provider through Composer.
 - `Qiick\Settings\ScopeRef` (class)
 - `Qiick\Settings\ScopeRegistry` (class)
 - `Qiick\Settings\Secret` (class)
+- `Qiick\Settings\SettingsReadCache` (class)
 - `Qiick\Settings\Contracts\SettingsActorResolverContract` (interface)
 - `Qiick\Settings\Contracts\SettingsChangeRecorderContract` (interface)
 - `Qiick\Settings\Contracts\SettingsContract` (interface)
@@ -32,6 +33,8 @@ Register a custom scope on the application's `ScopeRegistry` before passing its 
 Before constructing an organisation-bound scope with `userInOrganisation()`, `inOrganisation()` or `of()`, authorise the caller's access to both the owner and the organisation, for example through a verified membership. An inheriting read, including `secret()`, can return a value stored in the organisation named by that scope.
 
 Declare types with `Definition::bool()`, `int()`, `float()`, `string()`, `json()` or `enum()`. The fluent methods `in()`, `scopes()`, `default()` and `secret()` return a new definition. MySQL may reorder keys in associative arrays stored as JSON objects. Use a list when order matters. A stored empty JSON object reads as `[]`. Defaults are described in the [README](../README.md#declaring-settings).
+
+`Definition::withValueVersion(int $version, Closure $upcaster): self` returns a new definition for a changed non-secret value shape. The version must be between 2 and 32767. Writes store that version. When a read finds an older version, the upcaster receives the decoded stored value and its version and returns a value in the current shape. The read leaves the stored row as it was.
 
 `Definition::inherits()` and `Definition::version()` are internal. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md).
 
@@ -51,9 +54,11 @@ A first `forget()` on a key that has never been written creates a row with a nul
 
 `revision()` also drops the memo of that group in that scope, so the next read comes from the database.
 
+`SettingsReadCache::invalidateGroup(string $group, ?ScopeRef $scope = null): void` drops the cached rows for one group and scope in the current request or job. Pass null or omit the scope for instance settings. Use it when the application needs a fresh read without requesting the revision. The next read fetches that group's rows again.
+
 Inside the write transaction, `set()` and `forget()` call `SettingsChangeRecorderContract::record(SettingChangeData $change): void` once per written key. The payload includes the scope, scope ID (the owner’s public UUID for user and organisation scopes), organisation, group, key, operation (`created`, `updated` or `cleared`), old and new stored values, whether it is a secret, the new revision and the actor's public UUID. A secret's non-null values are the string `[redacted]`. A recorder that throws rolls the write back. A retried transaction calls the recorder again.
 
-Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own binding after both packages. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
+Recording is optional. The package registers an internal no-op through `bindIf`. When installed, `qiick/laravel-audit` binds its recorder with `bind` in either package registration order. A product can register its own `SettingsChangeRecorderContract` implementation after both packages. To opt out of recording, bind a product-owned implementation with an empty `record()` method. See the [1.0 settings revision API decision](decisions/2026-12-03-settings-revision-api-freeze.md) for the guarantees for recorder implementations.
 
 If another transaction holds the write lock past InnoDB's lock wait timeout, `set()` and `forget()` throw a `RuntimeException` and the call can be retried.
 
