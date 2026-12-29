@@ -6,6 +6,5 @@
     "erasure": true,
     "conventions": {
         "adopted": ["F36", "F37", "F41", "F43", "F44", "F45"]
-
     }
 }

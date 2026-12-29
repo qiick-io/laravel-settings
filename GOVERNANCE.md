@@ -47,6 +47,16 @@ Release preparation is squash-merged into `develop`. The maintainer cuts release
 
 The README shows the repository's OpenSSF Scorecard results. The maintainer registers the repository at [OpenSSF Best Practices](https://www.bestpractices.dev), completes the passing assessment and adds the badge to the README once the project passes.
 
+## Fleet exceptions at the first RC
+
+- **F15 repository controls.** Both protected branches require
+  `app-ui-drift / standards`. Strict up-to-date checking
+  (`required_status_checks.strict`) is off on both branches. Legacy
+  admin enforcement (`enforce_admins`) is off on both branches. GitHub
+  reports `sha_pinning_required=true` for the repository. Every current
+  workflow reference passes the conventions SHA check. The maintainer
+  owns the settings changes.
+
 ## Changes to this document
 
 Changes go through a pull request approved by the maintainer.

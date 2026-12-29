@@ -1,5 +1,9 @@
 # Contributing
 
+Open or pick an issue first. One topic per pull request.
+
+Branch from `develop` as `<type>/<issue>-<kebab-slug>` (types: feat, fix, refactor, chore, docs, test, perf, ci, build, security).
+
 Open pull requests against `develop` with a Conventional Commit title and a description of the behavior and its tests. Read the [repository instructions](AGENTS.md) before changing the package.
 
 ```bash
