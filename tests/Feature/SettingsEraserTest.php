@@ -250,6 +250,32 @@ it('rolls back a failed delete and keeps personal data out of the query exceptio
     Event::assertNotDispatched(SubjectErasedEvent::class);
 });
 
+it('keeps the subject out of a deadlock raised inside the caller\'s transaction', function (): void {
+    $settings = app(SettingsContract::class);
+    $person = ScopeRef::of('user', erasedSettingsUserPublicId());
+    $settings->set(['name' => 'synthetic personal value'], $person);
+    DB::listen(function (QueryExecuted $query): void {
+        if (str_starts_with($query->sql, 'delete from') && str_contains($query->sql, 'settings')) {
+            throw new QueryException('settings', $query->sql, $query->bindings, new RuntimeException('Deadlock found when trying to get lock; try restarting transaction'));
+        }
+    });
+
+    DB::beginTransaction();
+
+    try {
+        // Laravel turns a deadlock in a nested transaction into a DeadlockException that repeats the SQL and bindings.
+        app(SettingsEraser::class)->erase('042', erasedSettingsUserPublicId(), 'delete');
+        test()->fail('The eraser must propagate a failure.');
+    } catch (RuntimeException $exception) {
+        expect($exception->getMessage())->toBe('Could not erase user settings.')
+            ->and($exception->getPrevious())->toBeNull();
+    } finally {
+        DB::rollBack();
+    }
+
+    expect(DB::table('settings')->count())->toBe(1);
+});
+
 it('exports and erases the exact subject from the configured scope ID column', function (): void {
     Schema::table('settings', fn ($table) => $table->renameColumn('scope_id', 'scope_ref'));
     config(['settings.columns.scope_id' => 'scope_ref']);

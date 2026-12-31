@@ -6,9 +6,9 @@ namespace Qiick\Settings\Erasure;
 
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Query\Builder;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use PDOException;
 use Qiick\Settings\Cache\SettingsGroupMemo;
 use Qiick\Settings\Config\SettingsConfig;
 use Qiick\Settings\Database\SettingsTable;
@@ -109,8 +109,9 @@ final readonly class SettingsEraser
 
                 return $report;
             });
-        } catch (QueryException) {
-            // A database exception can include the subject's identifier in its query bindings.
+        } catch (PDOException) {
+            // A database exception can include the subject's identifier in its query bindings. Inside the caller's
+            // transaction Laravel reports a deadlock as a DeadlockException, a PDOException that repeats them.
             throw new RuntimeException('Could not erase user settings.');
         }
     }
