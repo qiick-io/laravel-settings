@@ -4,6 +4,22 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] - 2026-12-31
+
+### Changed
+
+- **Project governance.** The governance and contribution guides document maintainer responsibilities and private reporting. The code of conduct includes the full Contributor Covenant 2.1.
+- **Instituta indexing.** Pin app-ui to the standards release with visible managed-file markers (app-ui #526), re-sync fleet-managed agent and check files, and replace remaining HTML comment placeholders in `SECURITY.md` and `CODE_OF_CONDUCT.md`.
+- **Public API list.** [docs/public-api.md](docs/public-api.md) now names the public members of `Definition`, `ErasureReport` and `SettingChangeData` and the mode constants of `SettingsEraser`. `ScopeRef::organisationKey()` is marked `@internal`: it returns a storage detail and no product calls it.
+
+### Fixed
+
+- **Erasure errors.** `SettingsEraser::erase()` now also replaces the deadlock error that Laravel raises inside the caller's transaction with `Could not erase user settings.`. That error repeated the SQL and the person's public UUID in its message.
+
+### Upgrade notes
+
+- No schema, migration or config change. Drop product use of `ScopeRef::organisationKey()` and check code that matches erasure deadlock exception text. See [UPGRADING.md](UPGRADING.md#100-rc8-to-100-rc9).
+
 ## [1.0.0-rc.8] - 2026-12-28
 
 ### Changed
@@ -225,7 +241,8 @@ First beta of `qiick/laravel-settings`. Public APIs and schema can change before
 - Resolve tagged schemas once per request or job and preserve the cause of schema failures.
 - Memoize declared values in groups that contain orphaned settings rows.
 
-[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.8...develop
+[Unreleased]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.9...develop
+[1.0.0-rc.9]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.8...v1.0.0-rc.9
 [1.0.0-rc.8]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/qiick-io/laravel-settings/compare/v1.0.0-rc.5...v1.0.0-rc.6

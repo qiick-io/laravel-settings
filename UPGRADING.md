@@ -4,6 +4,14 @@ Public APIs can change during the 0.x pre-releases. Review the notes for the ver
 
 Before the first release candidate, schema changes can update a table's original create migration. Migrations included in the release candidate are immutable.
 
+## 1.0.0-rc.8 to 1.0.0-rc.9
+
+Run `composer update qiick/laravel-settings`. There is no schema, migration or config change, and no public class or method signature changes.
+
+**`ScopeRef::organisationKey()`.** The method is now documented as `@internal`. It returns the organisation storage key for a scope and is not part of the supported public API. Stop calling it from product code; the scope factories, `scope`, `id`, and `organisationId` remain public.
+
+**Erasure deadlock errors.** When erasure runs inside the caller's transaction and hits a deadlock, `SettingsEraser::erase()` now throws `Could not erase user settings.` instead of Laravel's database exception. That message repeated SQL and the person's public UUID. Update code or tests that match the old exception text.
+
 ## 1.0.0-rc.7 to 1.0.0-rc.8
 
 Run `composer update qiick/laravel-settings`. There is no schema, migration or config change, and no public class or method signature changes.
