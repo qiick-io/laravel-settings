@@ -59,7 +59,7 @@ final readonly class ScopeRef
         return new self($this->scope, $this->id, self::organisationUuid($organisationUuid));
     }
 
-    /** The organisation as stored in the unique key: `''` when there is none. */
+    /** @internal The organisation as stored in the unique key: `''` when there is none. */
     public function organisationKey(): string
     {
         return $this->organisationId ?? '';
